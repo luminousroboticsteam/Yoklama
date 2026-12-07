@@ -1,0 +1,99 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Katılımım · Luminous Yoklama</title>
+<link rel="icon" href="assets/favicon.png">
+<link rel="stylesheet" href="assets/style.css">
+</head>
+<body>
+
+<header class="ustbar">
+  <div class="ustbar-ic">
+    <div class="marka">
+      <div class="marka-ikon"><img src="assets/logo.png" alt="Luminous logo" onerror="var p=this.parentNode;p.classList.add('yedek');this.remove()"></div>
+      <div><span id="takimAdi">Luminous Robotik</span><small>Üye Paneli</small></div>
+    </div>
+    <div class="ustbar-sag">
+      <div class="kullanici"><b id="kAd">—</b><span><i class="rol-nisan rol-uye">Üye</i></span></div>
+      <button class="btn btn-k" id="btnYenile" title="Yenile">↻ Yenile</button>
+      <button class="btn btn-k" id="btnCikis">Çıkış</button>
+    </div>
+  </div>
+</header>
+
+<nav class="sekmeler">
+  <div class="sekmeler-ic" id="sekmeler">
+    <button class="sekme aktif" data-b="ozet">Katılımım</button>
+    <button class="sekme" data-b="mazeret">Mazeret bildir<i class="sayac" id="sayacAcik" hidden>0</i></button>
+    <button class="sekme" data-b="takvim">Takvim</button>
+  </div>
+</nav>
+
+<main class="sayfa">
+
+  <!-- ============ ÖZET ============ -->
+  <section class="bolum aktif" id="b-ozet">
+    <div class="baslik-satiri">
+      <div><h2 id="selam">Merhaba</h2><p>Katılım durumun ve çalışma geçmişin.</p></div>
+    </div>
+
+    <div id="ozetIst" class="ist-izgara"></div>
+
+    <div class="kart">
+      <h3>Katılım dağılımın</h3>
+      <p class="ipucu">Yeşil katıldığın, sarı mazeretli, kırmızı mazeretsiz gelmediğin kısım. Henüz gerçekleşmemiş çalışmalar hesaba katılmaz.</p>
+      <div id="oranKutu"></div>
+    </div>
+
+    <div class="baslik-satiri" style="margin-top:12px"><div><h2 style="font-size:17px">Geçmiş çalışmalar</h2></div></div>
+    <div id="gecmisListe"></div>
+  </section>
+
+  <!-- ============ MAZERET ============ -->
+  <section class="bolum" id="b-mazeret">
+    <div class="baslik-satiri">
+      <div>
+        <h2>Mazeret bildir</h2>
+        <p id="pencereBilgi">Mazeretini çalışma bitiminden en geç 2 saat sonrasına kadar bildirebilirsin.</p>
+      </div>
+    </div>
+
+    <div class="uyari bilgi">
+      <b>Nasıl işliyor?</b> Mazeretin yetkililere e-posta olarak gider. <b>Onaylanırsa</b> katılım kaydın
+      <i>mazeretli</i> olur ve oranını düşürmez. <b>Reddedilirse</b> ya da süresi içinde bildirmezsen <i>yok</i> yazılır.
+      Yetkili seni zaten <i>var</i> işaretlemişse mazeret gerekmez.
+    </div>
+
+    <div id="mazeretAlan"></div>
+
+    <div class="baslik-satiri" style="margin-top:28px"><div><h2 style="font-size:17px">Bildirdiğim mazeretler</h2></div></div>
+    <div id="mazeretGecmis"></div>
+  </section>
+
+  <!-- ============ TAKVİM ============ -->
+  <section class="bolum" id="b-takvim">
+    <div class="baslik-satiri">
+      <div><h2>Takvim</h2><p>Haftalık program ve yaklaşan çalışmalar.</p></div>
+    </div>
+
+    <div class="kart">
+      <h3>Haftalık program</h3>
+      <p class="ipucu">Olağan çalışma günleri ve saatleri.</p>
+      <div class="program-ozet" id="programOzet"></div>
+    </div>
+
+    <div class="baslik-satiri" style="margin-top:12px"><div><h2 style="font-size:17px">Yaklaşan çalışmalar</h2></div></div>
+    <div id="yaklasanListe"></div>
+  </section>
+</main>
+
+<div id="yukleniyor" hidden><div class="ic"><div class="cark"></div><span>Yükleniyor…</span></div></div>
+<div id="bildirimler"></div>
+
+<script src="assets/config.js"></script>
+<script src="assets/api.js"></script>
+<script src="assets/uye.js"></script>
+</body>
+</html>

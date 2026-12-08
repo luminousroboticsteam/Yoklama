@@ -275,3 +275,88 @@ textarea{min-height:92px;resize:vertical;line-height:1.5}
   .calisma-sat .sagda{margin-left:0;flex:1 1 100%}
   .ist .deger{font-size:23px}
 }
+
+/* =========================================================
+   AYLIK TAKVİM (sürüm 2.0)
+   ========================================================= */
+.takvim{background:var(--kart);border:1px solid var(--cizgi);border-radius:var(--r);box-shadow:var(--golge);overflow:hidden}
+.takvim-ust{display:flex;align-items:center;gap:10px;padding:12px 14px;border-bottom:1px solid var(--cizgi);background:#fafbfc}
+.takvim-ust b{font-size:15.5px;min-width:130px;text-align:center}
+.takvim-ust [data-bugun]{margin-left:auto}
+.takvim-izgara{display:grid;grid-template-columns:repeat(7,1fr)}
+.takvim-gun-adi{
+  padding:9px 6px;text-align:center;font-size:11.5px;font-weight:650;color:var(--soluk);
+  text-transform:uppercase;letter-spacing:.05em;background:#fafbfc;border-bottom:1px solid var(--cizgi)
+}
+.takvim-hucre{
+  min-height:92px;padding:6px;border-right:1px solid #f0f2f5;border-bottom:1px solid #f0f2f5;
+  cursor:pointer;transition:.12s;position:relative;overflow:hidden
+}
+.takvim-hucre:nth-child(7n+7){border-right:0}
+.takvim-hucre:hover{background:#f7f9fc}
+.takvim-hucre.disi{background:#fcfcfd;cursor:default}
+.takvim-hucre.disi:hover{background:#fcfcfd}
+.takvim-hucre.secili{background:var(--mavi-acik);box-shadow:inset 0 0 0 2px var(--mavi)}
+.takvim-hucre .gun-no{
+  display:inline-flex;align-items:center;justify-content:center;min-width:23px;height:23px;
+  font-size:13px;font-weight:600;color:#344054;border-radius:999px;margin-bottom:3px
+}
+.takvim-hucre.bugun .gun-no{background:var(--lacivert);color:#fff}
+.takvim-etkinlik{
+  display:block;font-size:11px;line-height:1.35;padding:3px 6px;border-radius:5px;margin-bottom:3px;
+  background:var(--mavi-acik);color:var(--mavi-koyu);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-weight:550
+}
+.takvim-etkinlik .te-saat{font-variant-numeric:tabular-nums;opacity:.75}
+.te-var{background:var(--yesil-acik);color:var(--yesil)}
+.te-yok{background:var(--kirmizi-acik);color:var(--kirmizi)}
+.te-maz{background:var(--sari-acik);color:var(--sari)}
+.te-bekliyor{background:#ede9fe;color:#5b21b6}
+.takvim-fazla{font-size:10.5px;color:var(--soluk);padding-left:5px;font-weight:600}
+.takvim-detay{margin-top:14px}
+.takvim-detay-baslik{font-size:14px;font-weight:650;margin-bottom:9px}
+.takvim-detay-bos{color:var(--soluk);font-size:13.5px;padding:12px 2px}
+.takvim-detay-sat{
+  display:flex;gap:12px;align-items:center;flex-wrap:wrap;padding:12px 14px;background:var(--kart);
+  border:1px solid var(--cizgi);border-radius:10px;margin-bottom:9px;box-shadow:var(--golge)
+}
+.takvim-detay-sat b{font-variant-numeric:tabular-nums;white-space:nowrap}
+.takvim-detay-sat .sagda{margin-left:auto;display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+@media(max-width:620px){
+  .takvim-hucre{min-height:68px;padding:4px}
+  .takvim-etkinlik{font-size:9.5px;padding:2px 4px}
+  .takvim-etkinlik .te-saat{display:none}
+  .takvim-ust b{min-width:0;flex:1}
+}
+
+/* ---------- Rol nişanları ---------- */
+.rol-kaptan{background:#a78bfa;color:#2e1065}
+.rol-uye{background:rgba(255,255,255,.2);color:#fff}
+.nisan.rol-admin{background:#fef3c7;color:#92400e}
+.nisan.rol-yonetici{background:#dbeafe;color:#1e40af}
+.nisan.rol-kaptan{background:#ede9fe;color:#5b21b6}
+
+/* ---------- Gelişmiş yoklama ---------- */
+.yoklama-arac{
+  display:flex;gap:10px;align-items:center;flex-wrap:wrap;padding:14px 16px;background:var(--kart);
+  border:1px solid var(--cizgi);border-radius:var(--r);box-shadow:var(--golge);margin-bottom:16px
+}
+.yoklama-arac input[type=text]{max-width:260px}
+.yoklama-arac .ayirici{width:1px;height:26px;background:var(--cizgi)}
+.yoklama-ilerleme{margin-left:auto;font-size:13px;color:var(--soluk);display:flex;align-items:center;gap:10px}
+.yoklama-ilerleme b{color:var(--metin);font-variant-numeric:tabular-nums}
+tr.gizli{display:none}
+tr.isaretsiz td:first-child{box-shadow:inset 3px 0 0 #f59e0b}
+
+/* ---------- Giriş: sağ alt yönetim butonu ---------- */
+.yonetim-kose{position:fixed;right:18px;bottom:18px;z-index:50}
+.yonetim-kose a{
+  display:inline-flex;align-items:center;gap:8px;padding:10px 16px;border-radius:999px;
+  background:rgba(255,255,255,.1);border:1px solid rgba(255,255,255,.22);color:rgba(255,255,255,.82);
+  font-size:13px;font-weight:600;text-decoration:none;backdrop-filter:blur(6px);transition:.15s
+}
+.yonetim-kose a:hover{background:rgba(255,255,255,.2);color:#fff;text-decoration:none}
+@media(max-width:620px){.yonetim-kose{right:12px;bottom:12px}.yonetim-kose a{padding:9px 14px;font-size:12.5px}}
+
+/* ---------- Saat dilimi notu ---------- */
+.tz-not{font-size:12px;color:var(--soluk);margin-top:6px}
+.tz-not b{color:#344054}

@@ -1,36 +1,32 @@
 /*************************************************************
  *  LUMINOUS ROBOTİK TAKIMI — YOKLAMA & MAZERET SİSTEMİ
- *  Google Apps Script arka ucu (backend)  —  sürüm 1.1
+ *  Google Apps Script arka ucu (backend)  —  sürüm 2.0
  *
  *  YETKİ KADEMELERİ
- *   • ADMIN     : Her şeyi yapar. YÖNETİCİLERİ SADECE ADMIN ATAR/SİLER.
- *                 Takım ayarlarını değiştirir. Ana e-posta adresinin sahibi.
- *   • YÖNETİCİ  : Üye ekler/siler, yoklama alır, çalışma ekler,
- *                 mazeretleri onaylar/reddeder. Yönetici atayamaz.
- *   • ÜYE       : Kendi katılım yüzdesini görür, takvimi görür,
- *                 süresi içinde mazeret bildirir.
+ *   • ADMIN    (mentor)         : Her şeyi yapar. Yetkilileri sadece admin atar.
+ *   • YÖNETİCİ (takım kaptanı)  : Yoklama alır, mazeret karara bağlar,
+ *                                 üye ekler/siler, çalışma ekler.
+ *   • KAPTAN   (bölüm şefi)     : Sadece takvim/program atar.
+ *                                 Admin izin verirse kendi katılımını da görür.
+ *   • ÜYE                       : Katılımını görür, mazeret bildirir.
  *
- *  Veriler Google Drive'daki bir Google Sheet dosyasında tutulur.
- *  KURULUM: Aşağıdaki SETUP bloğunu doldur, sonra "kurulumuYap"
- *  fonksiyonunu bir kez çalıştır. Detaylar README.md'de.
+ *  GÜNCELLEME NOTU (1.x -> 2.0)
+ *   Kodu yapıştırdıktan sonra BİR KEZ "guncellemeyiYap" fonksiyonunu çalıştır.
+ *   Mevcut hesaplar, üyeler ve kayıtlar korunur; sadece yeni sütunlar eklenir.
  *************************************************************/
 
 // ====================== 1) KURULUM AYARLARI ======================
 var SETUP = {
   TAKIM_ADI:     'Luminous Robotik Takımı',
-
-  // ANA ADMIN (ana e-posta adresinin sahibi — yöneticileri bu hesap atar)
   ADMIN_AD:      'Doruk',
   ADMIN_SOYAD:   'Gökçe',
-  ADMIN_EPOSTA:  'buraya@kendi-adresin.com',   // mazeret mailleri buraya gelir + giriş kullanıcı adı
-  ADMIN_SIFRE:   'BuSifreyiDegistir123',       // admin giriş şifresi
-
+  ADMIN_EPOSTA:  'luminousroboticsteam@gmail.com',
+  ADMIN_SIFRE:   'degistir',      // yalnızca ilk kurulumda kullanılır
   SAAT_DILIMI:   'Europe/Istanbul',
-  MAZERET_PENCERE_SAAT: 2,                     // çalışma bittikten sonra kaç saat mazeret girilebilir
-  SITE_ADRESI:   ''                            // örn: https://kullanici.github.io/luminous-yoklama
+  MAZERET_PENCERE_SAAT: 2,        // yeni çalışmada mazeret son tarihi için varsayılan
+  SITE_ADRESI:   'https://luminousroboticsteam.github.io/Yoklama/'
 };
 
-// Varsayılan haftalık program: 1=Pazartesi ... 7=Pazar
 var VARSAYILAN_PROGRAM = [
   { gun: 1, baslangic: '16:30', bitis: '17:30', baslik: 'Takım Çalışması' },
   { gun: 5, baslangic: '16:30', bitis: '17:30', baslik: 'Takım Çalışması' }
@@ -38,96 +34,148 @@ var VARSAYILAN_PROGRAM = [
 
 // ====================== 2) SABİTLER ======================
 var TABS = {
-  AYARLAR:    'Ayarlar',
-  YETKILILER: 'Yetkililer',
-  UYELER:     'Uyeler',
-  CALISMA:    'Calismalar',
-  YOKLAMA:    'Yoklama',
-  MAZERET:    'Mazeretler',
-  LOG:        'Log'
+  AYARLAR: 'Ayarlar', YETKILILER: 'Yetkililer', UYELER: 'Uyeler',
+  CALISMA: 'Calismalar', YOKLAMA: 'Yoklama', MAZERET: 'Mazeretler', LOG: 'Log'
 };
 
 var HEADERS = {
   Ayarlar:    ['anahtar', 'deger'],
-  Yetkililer: ['id', 'ad', 'soyad', 'eposta', 'sifre_hash', 'salt', 'rol', 'aktif', 'olusturma', 'ekleyen'],
-  Uyeler:     ['id', 'ad', 'soyad', 'eposta', 'sifre_hash', 'salt', 'aktif', 'olusturma', 'ekleyen'],
-  Calismalar: ['id', 'tarih', 'baslangic', 'bitis', 'baslik', 'aciklama', 'olusturma'],
+  Yetkililer: ['id', 'ad', 'soyad', 'eposta', 'kullanici_adi', 'sifre_hash', 'salt', 'rol', 'aktif', 'uye_takibi', 'olusturma', 'ekleyen'],
+  Uyeler:     ['id', 'ad', 'soyad', 'eposta', 'kullanici_adi', 'sifre_hash', 'salt', 'aktif', 'olusturma', 'ekleyen'],
+  Calismalar: ['id', 'tarih', 'baslangic', 'bitis', 'baslik', 'aciklama', 'mazeret_son', 'olusturma', 'olusturan'],
   Yoklama:    ['id', 'calisma_id', 'uye_id', 'durum', 'isaretleyen', 'guncelleme'],
   Mazeretler: ['id', 'calisma_id', 'uye_id', 'gerekce', 'gonderim', 'durum', 'karar_zamani', 'karar_veren'],
   Log:        ['zaman', 'aktor', 'islem', 'detay']
 };
 
-var ROL = { ADMIN: 'admin', YONETICI: 'yonetici', UYE: 'uye' };
+var ROL = { ADMIN: 'admin', YONETICI: 'yonetici', KAPTAN: 'kaptan', UYE: 'uye' };
+var ROL_ADI = { admin: 'Admin', yonetici: 'Yönetici', kaptan: 'Kaptan', uye: 'Üye' };
+var YETKILI_ROLLER = [ROL.ADMIN, ROL.YONETICI, ROL.KAPTAN];
+
 var DURUM = { VAR: 'var', YOK: 'yok', MAZERETLI: 'mazeretli', BOS: 'bos' };
 var MAZERET_DURUM = { BEKLIYOR: 'bekliyor', ONAYLANDI: 'onaylandi', REDDEDILDI: 'reddedildi' };
-
 var TOKEN_OMRU_SAAT = 12;
 
-// ====================== 3) KURULUM ======================
+// ====================== 3) KURULUM & GÜNCELLEME ======================
 function kurulumuYap() {
   var props = PropertiesService.getScriptProperties();
-  var ssId = props.getProperty('SPREADSHEET_ID');
-  var ss = null;
-  if (ssId) { try { ss = SpreadsheetApp.openById(ssId); } catch (err) { ss = null; } }
+  var ssId = props.getProperty('SPREADSHEET_ID'), ss = null;
+  if (ssId) { try { ss = SpreadsheetApp.openById(ssId); } catch (e) { ss = null; } }
   if (!ss) {
     ss = SpreadsheetApp.create(SETUP.TAKIM_ADI + ' — Yoklama Veritabanı');
     props.setProperty('SPREADSHEET_ID', ss.getId());
   }
   ss.setSpreadsheetTimeZone(SETUP.SAAT_DILIMI);
-
-  Object.keys(TABS).forEach(function (k) {
-    var ad = TABS[k];
-    var sh = ss.getSheetByName(ad) || ss.insertSheet(ad);
-    var h = HEADERS[ad];
-    sh.getRange(1, 1, 1, h.length).setValues([h])
-      .setFontWeight('bold').setBackground('#0f172a').setFontColor('#ffffff');
-    sh.setFrozenRows(1);
-  });
+  basliklariYaz(ss);
   ['Sheet1', 'Sayfa1'].forEach(function (n) {
     var s = ss.getSheetByName(n);
     if (s && ss.getSheets().length > 1) ss.deleteSheet(s);
   });
-
   if (!props.getProperty('TOKEN_SECRET')) {
     props.setProperty('TOKEN_SECRET', Utilities.getUuid() + Utilities.getUuid());
   }
 
   ayarYaz('takim_adi', SETUP.TAKIM_ADI);
   ayarYaz('saat_dilimi', SETUP.SAAT_DILIMI);
-  ayarYaz('mazeret_pencere_saat', String(SETUP.MAZERET_PENCERE_SAAT));
+  if (!ayarOku('mazeret_pencere_saat')) ayarYaz('mazeret_pencere_saat', String(SETUP.MAZERET_PENCERE_SAAT));
   ayarYaz('site_adresi', SETUP.SITE_ADRESI);
   if (!ayarOku('program')) ayarYaz('program', JSON.stringify(VARSAYILAN_PROGRAM));
 
-  // Ana admin hesabı
-  var adminler = satirlar(TABS.YETKILILER).filter(function (y) { return String(y.rol) === ROL.ADMIN; });
-  if (!adminler.length) {
+  if (!satirlar(TABS.YETKILILER).filter(function (y) { return String(y.rol) === ROL.ADMIN; }).length) {
     var salt = Utilities.getUuid();
     ekle(TABS.YETKILILER, {
       id: yeniId('a'), ad: SETUP.ADMIN_AD, soyad: SETUP.ADMIN_SOYAD,
       eposta: String(SETUP.ADMIN_EPOSTA).trim().toLowerCase(),
+      kullanici_adi: kullaniciAdiUret(SETUP.ADMIN_AD, SETUP.ADMIN_SOYAD, SETUP.ADMIN_EPOSTA),
       sifre_hash: sifreHash(SETUP.ADMIN_SIFRE, salt), salt: salt,
-      rol: ROL.ADMIN, aktif: 'true', olusturma: zamanMetin(simdi()), ekleyen: 'kurulum'
+      rol: ROL.ADMIN, aktif: 'true', uye_takibi: 'false',
+      olusturma: zamanMetin(simdi()), ekleyen: 'kurulum'
     });
   }
-
   log('sistem', 'kurulum', 'Kurulum tamamlandı');
-
-  var mesaj = 'KURULUM TAMAM!\n\n' +
-    'Veritabanı dosyası: ' + ss.getUrl() + '\n' +
-    'Admin girişi: ' + SETUP.ADMIN_EPOSTA + '\n\n' +
-    'Sıradaki adım: Dağıt (Deploy) > Yeni dağıtım > Web uygulaması\n' +
-    '  - Yürüten: Ben (kendi hesabım)\n' +
-    '  - Erişimi olan: Herkes\n' +
-    'Çıkan /exec adresini sitenin assets/config.js dosyasına yapıştır.';
-  Logger.log(mesaj);
-  return mesaj;
+  return 'KURULUM TAMAM!\n\nVeritabanı: ' + ss.getUrl();
 }
 
-/** Admin şifresini editörden sıfırlamak için (parametreyi kod içinde değiştirip çalıştır). */
+function basliklariYaz(ss) {
+  Object.keys(TABS).forEach(function (k) {
+    var ad = TABS[k];
+    var sh = ss.getSheetByName(ad) || ss.insertSheet(ad);
+    var h = HEADERS[ad];
+    if (sh.getMaxColumns() < h.length) sh.insertColumnsAfter(sh.getMaxColumns(), h.length - sh.getMaxColumns());
+    sh.getRange(1, 1, 1, h.length).setValues([h])
+      .setFontWeight('bold').setBackground('#0f172a').setFontColor('#ffffff');
+    sh.setFrozenRows(1);
+  });
+}
+
+/**
+ * 1.x -> 2.0 geçişi. Veri SİLMEZ, sadece eksik sütunları ekler ve doldurur.
+ * Kodu güncelledikten sonra bir kez çalıştır.
+ */
+function guncellemeyiYap() {
+  var ss = ss_();
+  basliklariYaz(ss);
+  var rapor = [];
+
+  // Yetkililer: kullanici_adi + uye_takibi
+  var kullanilan = {};
+  satirlar(TABS.YETKILILER).forEach(function (y) {
+    if (String(y.kullanici_adi)) kullanilan[String(y.kullanici_adi).toLowerCase()] = true;
+  });
+  satirlar(TABS.UYELER).forEach(function (u) {
+    if (String(u.kullanici_adi)) kullanilan[String(u.kullanici_adi).toLowerCase()] = true;
+  });
+
+  var sayac = 0;
+  satirlar(TABS.YETKILILER).forEach(function (y) {
+    var d = {};
+    if (!String(y.kullanici_adi)) {
+      d.kullanici_adi = benzersizKullaniciAdi(kullaniciAdiUret(y.ad, y.soyad, y.eposta), kullanilan);
+      kullanilan[d.kullanici_adi.toLowerCase()] = true;
+    }
+    if (String(y.uye_takibi) === '') d.uye_takibi = 'false';
+    if (String(y.aktif) === '') d.aktif = 'true';
+    if (Object.keys(d).length) { guncelle(TABS.YETKILILER, y._satir, d); sayac++; }
+  });
+  rapor.push(sayac + ' yetkili güncellendi');
+
+  sayac = 0;
+  satirlar(TABS.UYELER).forEach(function (u) {
+    var d = {};
+    if (!String(u.kullanici_adi)) {
+      d.kullanici_adi = benzersizKullaniciAdi(kullaniciAdiUret(u.ad, u.soyad, u.eposta), kullanilan);
+      kullanilan[d.kullanici_adi.toLowerCase()] = true;
+    }
+    if (String(u.aktif) === '') d.aktif = 'true';
+    if (Object.keys(d).length) { guncelle(TABS.UYELER, u._satir, d); sayac++; }
+  });
+  rapor.push(sayac + ' üye güncellendi (kullanıcı adı atandı)');
+
+  // Çalışmalar: mazeret_son
+  var pencere = Number(ayarOku('mazeret_pencere_saat') || SETUP.MAZERET_PENCERE_SAAT);
+  sayac = 0;
+  satirlar(TABS.CALISMA).forEach(function (c) {
+    if (String(c.mazeret_son)) return;
+    var son = new Date(birlestir(c.tarih, c.bitis).getTime() + pencere * 3600000);
+    guncelle(TABS.CALISMA, c._satir, { mazeret_son: zamanMetin(son) });
+    sayac++;
+  });
+  rapor.push(sayac + ' çalışmaya mazeret son tarihi eklendi');
+
+  ayarYaz('site_adresi', SETUP.SITE_ADRESI);
+  ayarYaz('saat_dilimi', SETUP.SAAT_DILIMI);
+  ss.setSpreadsheetTimeZone(SETUP.SAAT_DILIMI);
+
+  var m = 'GÜNCELLEME TAMAM!\n\n' + rapor.join('\n') +
+    '\n\nHiçbir hesap veya kayıt silinmedi.\nKullanıcı adlarını Üyeler sekmesinden görebilirsin.';
+  Logger.log(m);
+  return m;
+}
+
 function adminSifresiniSifirla() {
   var YENI_SIFRE = 'YeniSifreyiBuraya';
   var admin = satirlar(TABS.YETKILILER).filter(function (y) { return String(y.rol) === ROL.ADMIN; })[0];
-  if (!admin) throw new Error('Admin hesabı yok. Önce kurulumuYap() çalıştır.');
+  if (!admin) throw new Error('Admin hesabı yok.');
   if (YENI_SIFRE.length < 6) throw new Error('Şifre en az 6 karakter olmalı.');
   var salt = Utilities.getUuid();
   guncelle(TABS.YETKILILER, admin._satir, { salt: salt, sifre_hash: sifreHash(YENI_SIFRE, salt) });
@@ -137,23 +185,24 @@ function adminSifresiniSifirla() {
 // ====================== 4) YARDIMCILAR ======================
 function ss_() {
   var id = PropertiesService.getScriptProperties().getProperty('SPREADSHEET_ID');
-  if (!id) throw new Error('Kurulum yapılmamış. Önce kurulumuYap() fonksiyonunu çalıştır.');
+  if (!id) throw new Error('Kurulum yapılmamış. Önce kurulumuYap() çalıştır.');
   return SpreadsheetApp.openById(id);
 }
 function sheet_(ad) {
   var sh = ss_().getSheetByName(ad);
-  if (!sh) throw new Error('Sekme bulunamadı: ' + ad + '. kurulumuYap() çalıştır.');
+  if (!sh) throw new Error('Sekme yok: ' + ad + '. guncellemeyiYap() çalıştır.');
   return sh;
 }
 function satirlar(ad) {
-  var sh = sheet_(ad), son = sh.getLastRow();
+  var sh = sheet_(ad), son = sh.getLastRow(), h = HEADERS[ad];
   if (son < 2) return [];
-  var h = HEADERS[ad];
-  return sh.getRange(2, 1, son - 1, h.length).getValues().map(function (r, i) {
+  var genislik = Math.min(h.length, sh.getMaxColumns());
+  var veri = sh.getRange(2, 1, son - 1, genislik).getValues();
+  return veri.map(function (r, i) {
     var o = { _satir: i + 2 };
-    h.forEach(function (key, j) { o[key] = r[j]; });
+    h.forEach(function (k, j) { o[k] = j < genislik ? r[j] : ''; });
     return o;
-  }).filter(function (o) { return String(o[HEADERS[ad][0]]).length > 0; });
+  }).filter(function (o) { return String(o[h[0]]).length > 0; });
 }
 function ekle(ad, obj) {
   var h = HEADERS[ad];
@@ -166,28 +215,25 @@ function guncelle(ad, satir, obj) {
 }
 function sil(ad, satir) { sheet_(ad).deleteRow(satir); }
 
-function ayarOku(anahtar) {
-  var r = satirlar(TABS.AYARLAR).filter(function (x) { return x.anahtar === anahtar; })[0];
+function ayarOku(a) {
+  var r = satirlar(TABS.AYARLAR).filter(function (x) { return x.anahtar === a; })[0];
   return r ? String(r.deger) : '';
 }
-function ayarYaz(anahtar, deger) {
-  var m = satirlar(TABS.AYARLAR).filter(function (x) { return x.anahtar === anahtar; })[0];
-  if (m) guncelle(TABS.AYARLAR, m._satir, { deger: deger });
-  else ekle(TABS.AYARLAR, { anahtar: anahtar, deger: deger });
+function ayarYaz(a, d) {
+  var m = satirlar(TABS.AYARLAR).filter(function (x) { return x.anahtar === a; })[0];
+  if (m) guncelle(TABS.AYARLAR, m._satir, { deger: d }); else ekle(TABS.AYARLAR, { anahtar: a, deger: d });
 }
 
-function yeniId(onek) { return onek + '_' + new Date().getTime().toString(36) + Math.random().toString(36).slice(2, 7); }
-function sifreHash(sifre, salt) {
-  return Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, salt + '::' + sifre, Utilities.Charset.UTF_8)
+function yeniId(o) { return o + '_' + new Date().getTime().toString(36) + Math.random().toString(36).slice(2, 7); }
+function sifreHash(s, salt) {
+  return Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, salt + '::' + s, Utilities.Charset.UTF_8)
     .map(function (b) { return ('0' + (b & 0xff).toString(16)).slice(-2); }).join('');
 }
 function tz() { return ayarOku('saat_dilimi') || SETUP.SAAT_DILIMI; }
 function simdi() { return new Date(); }
 function zamanMetin(d) { return Utilities.formatDate(d, tz(), 'yyyy-MM-dd HH:mm'); }
 function tarihMetin(d) { return Utilities.formatDate(d, tz(), 'yyyy-MM-dd'); }
-function gunduzTarih(v) {
-  return Object.prototype.toString.call(v) === '[object Date]' ? tarihMetin(v) : String(v).slice(0, 10);
-}
+function gunduzTarih(v) { return Object.prototype.toString.call(v) === '[object Date]' ? tarihMetin(v) : String(v).slice(0, 10); }
 function saatMetin(v) {
   return Object.prototype.toString.call(v) === '[object Date]'
     ? Utilities.formatDate(v, tz(), 'HH:mm') : String(v).slice(0, 5);
@@ -196,498 +242,602 @@ function birlestir(tarih, saat) {
   var t = gunduzTarih(tarih), s = saatMetin(saat) || '00:00';
   return new Date(Utilities.formatDate(new Date(t + 'T12:00:00Z'), tz(), 'yyyy/MM/dd') + ' ' + s + ':00');
 }
-function log(aktor, islem, detay) {
-  try { ekle(TABS.LOG, { zaman: zamanMetin(simdi()), aktor: aktor, islem: islem, detay: detay }); } catch (e) {}
+/** 'yyyy-MM-dd HH:mm' -> Date */
+function metinZaman(v) {
+  if (Object.prototype.toString.call(v) === '[object Date]') return v;
+  var p = String(v).trim().split(/[ T]/);
+  return birlestir(p[0], p[1] || '00:00');
+}
+/** Date -> mutlak ISO 8601 (UTC). Tarayıcı kendi saat dilimine çevirir. */
+function isoUTC(d) { return Utilities.formatDate(d, 'UTC', "yyyy-MM-dd'T'HH:mm:ss'Z'"); }
+
+function log(a, i, d) {
+  try { ekle(TABS.LOG, { zaman: zamanMetin(simdi()), aktor: a, islem: i, detay: d }); } catch (e) {}
 }
 function kacir(s) {
   return String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;')
     .replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 }
 
+/** Türkçe karakterleri sadeleştirerek kullanıcı adı üretir. */
+function kullaniciAdiUret(ad, soyad, eposta) {
+  var e = String(eposta || '').trim();
+  if (e.indexOf('@') > 0) return e.split('@')[0].toLowerCase().replace(/[^a-z0-9._-]/g, '');
+  var harita = { 'ı': 'i', 'İ': 'i', 'ğ': 'g', 'Ğ': 'g', 'ü': 'u', 'Ü': 'u', 'ş': 's', 'Ş': 's', 'ö': 'o', 'Ö': 'o', 'ç': 'c', 'Ç': 'c' };
+  var s = (String(ad || '') + '.' + String(soyad || '')).replace(/[ıİğĞüÜşŞöÖçÇ]/g, function (c) { return harita[c]; });
+  return s.toLowerCase().replace(/\s+/g, '.').replace(/[^a-z0-9._-]/g, '') || 'kullanici';
+}
+function benzersizKullaniciAdi(taban, kullanilan) {
+  var t = taban || 'kullanici', n = t, i = 2;
+  while (kullanilan[n.toLowerCase()]) { n = t + i; i++; }
+  return n;
+}
+function tumKullaniciAdlari(haricId) {
+  var k = {};
+  satirlar(TABS.YETKILILER).forEach(function (y) {
+    if (String(y.id) !== String(haricId) && String(y.kullanici_adi)) k[String(y.kullanici_adi).toLowerCase()] = true;
+  });
+  satirlar(TABS.UYELER).forEach(function (u) {
+    if (String(u.id) !== String(haricId) && String(u.kullanici_adi)) k[String(u.kullanici_adi).toLowerCase()] = true;
+  });
+  return k;
+}
+
 // ====================== 5) TOKEN & YETKİ ======================
-function imzala(veri) {
-  var secret = PropertiesService.getScriptProperties().getProperty('TOKEN_SECRET');
-  return Utilities.base64EncodeWebSafe(Utilities.computeHmacSha256Signature(veri, secret)).replace(/=+$/, '');
+function imzala(v) {
+  return Utilities.base64EncodeWebSafe(
+    Utilities.computeHmacSha256Signature(v, PropertiesService.getScriptProperties().getProperty('TOKEN_SECRET'))
+  ).replace(/=+$/, '');
 }
-function tokenUret(payload) {
-  payload.exp = new Date().getTime() + TOKEN_OMRU_SAAT * 3600 * 1000;
-  var govde = Utilities.base64EncodeWebSafe(JSON.stringify(payload)).replace(/=+$/, '');
-  return govde + '.' + imzala(govde);
+function tokenUret(p) {
+  p.exp = new Date().getTime() + TOKEN_OMRU_SAAT * 3600 * 1000;
+  var g = Utilities.base64EncodeWebSafe(JSON.stringify(p)).replace(/=+$/, '');
+  return g + '.' + imzala(g);
 }
-function tokenDogrula(token) {
-  if (!token) throw new Error('Oturum bulunamadı. Lütfen tekrar giriş yap.');
-  var p = String(token).split('.');
+function tokenDogrula(t) {
+  if (!t) throw new Error('Oturum bulunamadı. Lütfen tekrar giriş yap.');
+  var p = String(t).split('.');
   if (p.length !== 2 || imzala(p[0]) !== p[1]) throw new Error('Geçersiz oturum.');
-  var payload = JSON.parse(Utilities.newBlob(Utilities.base64DecodeWebSafe(p[0])).getDataAsString());
-  if (payload.exp < new Date().getTime()) throw new Error('Oturum süresi doldu. Tekrar giriş yap.');
-  return payload;
+  var y = JSON.parse(Utilities.newBlob(Utilities.base64DecodeWebSafe(p[0])).getDataAsString());
+  if (y.exp < new Date().getTime()) throw new Error('Oturum süresi doldu. Tekrar giriş yap.');
+  return y;
 }
-/** Admin VEYA yönetici gerektiren işlemler */
-function yetkiliGerek(token) {
+/** Token sahibinin güncel kaydını getirir (rol değişmişse yakalar). */
+function kimlik(token) {
   var p = tokenDogrula(token);
-  if (p.rol !== ROL.ADMIN && p.rol !== ROL.YONETICI) throw new Error('Bu işlem için yetkin yok.');
-  var kayit = satirlar(TABS.YETKILILER).filter(function (y) { return String(y.id) === String(p.id); })[0];
-  if (!kayit || String(kayit.aktif) === 'false') throw new Error('Yetkili hesabın pasif durumda.');
-  if (String(kayit.rol) !== p.rol) throw new Error('Yetkin değişti, lütfen tekrar giriş yap.');
-  p._kayit = kayit;
-  return p;
-}
-/** SADECE admin gerektiren işlemler (yönetici atama, takım ayarları) */
-function adminGerek(token) {
-  var p = yetkiliGerek(token);
-  if (p.rol !== ROL.ADMIN) throw new Error('Bu işlemi sadece admin yapabilir.');
-  return p;
-}
-function uyeGerek(token) {
-  var p = tokenDogrula(token);
-  if (p.rol !== ROL.UYE) throw new Error('Bu işlem üye hesabı gerektiriyor.');
-  return p;
-}
-function kararTokeni(mazeretId, karar) { return imzala('karar|' + mazeretId + '|' + karar); }
-
-// ====================== 6) HTTP GİRİŞ NOKTALARI ======================
-function doPost(e) {
-  var cevap;
-  try {
-    var istek = JSON.parse((e && e.postData && e.postData.contents) || '{}');
-    cevap = { ok: true, veri: yonlendir(istek.action, istek) };
-  } catch (err) {
-    cevap = { ok: false, hata: err.message || String(err) };
+  if (p.rol === ROL.UYE) {
+    var u = satirlar(TABS.UYELER).filter(function (x) { return String(x.id) === String(p.id); })[0];
+    if (!u) throw new Error('Üye kaydın bulunamadı.');
+    if (String(u.aktif) === 'false') throw new Error('Hesabın pasif durumda.');
+    return { rol: ROL.UYE, id: String(u.id), ad: u.ad + ' ' + u.soyad, kayit: u, tablo: TABS.UYELER };
   }
-  return ContentService.createTextOutput(JSON.stringify(cevap)).setMimeType(ContentService.MimeType.JSON);
+  var y = satirlar(TABS.YETKILILER).filter(function (x) { return String(x.id) === String(p.id); })[0];
+  if (!y) throw new Error('Yetkili kaydın bulunamadı.');
+  if (String(y.aktif) === 'false') throw new Error('Hesabın pasif durumda.');
+  if (String(y.rol) !== p.rol) throw new Error('Yetkin değişti, lütfen tekrar giriş yap.');
+  return { rol: String(y.rol), id: String(y.id), ad: y.ad + ' ' + y.soyad, kayit: y, tablo: TABS.YETKILILER };
 }
+function yetkiler(rol, kayit) {
+  var admin = rol === ROL.ADMIN, yonetici = rol === ROL.YONETICI, kaptan = rol === ROL.KAPTAN;
+  return {
+    yetkiliAtayabilir: admin,
+    ayarDegistirebilir: admin,
+    uyeYonetebilir: admin || yonetici,
+    yoklamaAlabilir: admin || yonetici,
+    mazeretKararVerebilir: admin || yonetici,
+    takvimYonetebilir: admin || yonetici || kaptan,
+    kendiKatilimi: rol === ROL.UYE || (kaptan && String(kayit && kayit.uye_takibi) === 'true')
+  };
+}
+function adminGerek(t) {
+  var k = kimlik(t);
+  if (k.rol !== ROL.ADMIN) throw new Error('Bu işlemi sadece admin yapabilir.');
+  return k;
+}
+function yoklamaGerek(t) {
+  var k = kimlik(t);
+  if (!yetkiler(k.rol, k.kayit).yoklamaAlabilir) throw new Error('Bu işlem için yetkin yok.');
+  return k;
+}
+function takvimGerek(t) {
+  var k = kimlik(t);
+  if (!yetkiler(k.rol, k.kayit).takvimYonetebilir) throw new Error('Bu işlem için yetkin yok.');
+  return k;
+}
+function katilimciGerek(t) {
+  var k = kimlik(t);
+  if (!yetkiler(k.rol, k.kayit).kendiKatilimi) throw new Error('Bu hesapta katılım takibi açık değil.');
+  return k;
+}
+function kararTokeni(id, k) { return imzala('karar|' + id + '|' + k); }
 
+// ====================== 6) HTTP ======================
+function doPost(e) {
+  var c;
+  try {
+    var i = JSON.parse((e && e.postData && e.postData.contents) || '{}');
+    c = { ok: true, veri: yonlendir(i.action, i) };
+  } catch (err) { c = { ok: false, hata: err.message || String(err) }; }
+  return ContentService.createTextOutput(JSON.stringify(c)).setMimeType(ContentService.MimeType.JSON);
+}
 function doGet(e) {
   var p = (e && e.parameter) || {};
   if (p.action === 'karar') return kararSayfasi(p);
   if (p.action === 'ping') {
-    return ContentService.createTextOutput(JSON.stringify({ ok: true, veri: { takim: ayarOku('takim_adi'), surum: '1.1' } }))
+    return ContentService.createTextOutput(JSON.stringify({ ok: true, veri: { takim: ayarOku('takim_adi'), surum: '2.0' } }))
       .setMimeType(ContentService.MimeType.JSON);
   }
   return HtmlService.createHtmlOutput(
     '<div style="font-family:system-ui;padding:40px;max-width:560px;margin:auto">' +
     '<h2>' + kacir(ayarOku('takim_adi') || 'Yoklama Sistemi') + '</h2>' +
-    '<p>Bu adres sitenin arka ucudur. Sisteme site adresinden giriş yap.</p>' +
-    (ayarOku('site_adresi') ? '<p><a href="' + kacir(ayarOku('site_adresi')) + '">Siteye git &rarr;</a></p>' : '') +
-    '</div>');
+    '<p>Bu adres sitenin arka ucudur.</p>' +
+    (ayarOku('site_adresi') ? '<p><a href="' + kacir(ayarOku('site_adresi')) + '">Siteye git &rarr;</a></p>' : '') + '</div>');
 }
 
 function yonlendir(action, d) {
   switch (action) {
-    // Herkese açık
     case 'giris':                 return girisYap(d);
-    case 'uyeListesi':            return acikUyeListesi();
+    case 'oturum':                return oturumBilgisi(d);
 
-    // Admin + Yönetici
     case 'yetkili.panel':         return yetkiliPanel(d);
     case 'yetkili.uyeEkle':       return uyeEkle(d);
     case 'yetkili.uyeGuncelle':   return uyeGuncelle(d);
     case 'yetkili.uyeSil':        return uyeSil(d);
-    case 'yetkili.calismaEkle':   return calismaEkle(d);
-    case 'yetkili.calismaSil':    return calismaSil(d);
-    case 'yetkili.programUret':   return programdanUret(d);
     case 'yetkili.isaretle':      return isaretle(d);
+    case 'yetkili.topluIsaretle': return topluIsaretle(d);
     case 'yetkili.mazeretKarar':  return mazeretKarar(d);
     case 'yetkili.sifreDegistir': return kendiSifreDegistir(d);
 
-    // SADECE Admin
-    case 'admin.yoneticiEkle':     return yoneticiEkle(d);
-    case 'admin.yoneticiGuncelle': return yoneticiGuncelle(d);
-    case 'admin.yoneticiSil':      return yoneticiSil(d);
-    case 'admin.ayarKaydet':       return ayarKaydet(d);
+    case 'takvim.calismaEkle':    return calismaEkle(d);
+    case 'takvim.calismaGuncelle':return calismaGuncelle(d);
+    case 'takvim.calismaSil':     return calismaSil(d);
+    case 'takvim.programUret':    return programdanUret(d);
 
-    // Üye
+    case 'admin.yetkiliEkle':     return yetkiliEkle(d);
+    case 'admin.yetkiliGuncelle': return yetkiliGuncelle(d);
+    case 'admin.yetkiliSil':      return yetkiliSil(d);
+    case 'admin.ayarKaydet':      return ayarKaydet(d);
+
     case 'uye.panel':             return uyePanel(d);
     case 'uye.mazeretBildir':     return mazeretBildir(d);
-
+    case 'uye.mazeretGeriCek':    return mazeretGeriCek(d);
+    case 'uye.sifreDegistir':     return uyeSifreDegistir(d);
     default: throw new Error('Bilinmeyen işlem: ' + action);
   }
 }
 
 // ====================== 7) GİRİŞ ======================
+/** Tek giriş noktası: e-posta VEYA kullanıcı adı + şifre. */
 function girisYap(d) {
+  var k = String(d.kullanici || '').trim().toLowerCase();
   var sifre = String(d.sifre || '');
-  if (!sifre) throw new Error('Şifre girilmedi.');
+  if (!k) throw new Error('E-posta veya kullanıcı adı gir.');
+  if (!sifre) throw new Error('Şifre gir.');
 
-  // Yetkili girişi: e-posta + şifre
-  if (d.rol === 'yetkili') {
-    var eposta = String(d.eposta || '').trim().toLowerCase();
-    if (!eposta) throw new Error('E-posta adresi girilmedi.');
-    var y = satirlar(TABS.YETKILILER).filter(function (x) {
-      return String(x.eposta).trim().toLowerCase() === eposta;
-    })[0];
-    if (!y) { log(eposta, 'giris_hata', 'Yetkili bulunamadı'); throw new Error('E-posta veya şifre hatalı.'); }
+  function esles(r) {
+    return String(r.eposta || '').trim().toLowerCase() === k ||
+           String(r.kullanici_adi || '').trim().toLowerCase() === k;
+  }
+
+  var y = satirlar(TABS.YETKILILER).filter(esles)[0];
+  if (y) {
     if (String(y.aktif) === 'false') throw new Error('Bu hesap pasif durumda.');
-    if (sifreHash(sifre, y.salt) !== String(y.sifre_hash)) {
-      log(eposta, 'giris_hata', 'Yetkili şifresi yanlış');
-      throw new Error('E-posta veya şifre hatalı.');
-    }
-    var tamAd = y.ad + ' ' + y.soyad;
-    log(tamAd, 'giris', String(y.rol) + ' giriş yaptı');
+    if (sifreHash(sifre, y.salt) !== String(y.sifre_hash)) { log(k, 'giris_hata', 'yetkili şifre'); throw new Error('Kullanıcı adı veya şifre hatalı.'); }
+    var ad = y.ad + ' ' + y.soyad;
+    log(ad, 'giris', String(y.rol));
     return {
-      token: tokenUret({ rol: String(y.rol), id: y.id, ad: tamAd }),
-      rol: String(y.rol), ad: tamAd, takim: ayarOku('takim_adi')
+      token: tokenUret({ rol: String(y.rol), id: y.id, ad: ad }),
+      rol: String(y.rol), rolAdi: ROL_ADI[String(y.rol)] || String(y.rol),
+      ad: ad, takim: ayarOku('takim_adi'),
+      yetkiler: yetkiler(String(y.rol), y)
     };
   }
 
-  // Üye girişi: isim seçimi + kişiye özel şifre
-  var uyeId = String(d.uyeId || '');
-  var uye = satirlar(TABS.UYELER).filter(function (u) { return String(u.id) === uyeId; })[0];
-  if (!uye) throw new Error('Üye bulunamadı.');
-  if (String(uye.aktif) === 'false') throw new Error('Bu üye hesabı pasif durumda.');
-  if (sifreHash(sifre, uye.salt) !== String(uye.sifre_hash)) {
-    log(uyeId, 'giris_hata', 'Üye şifresi yanlış');
-    throw new Error('Şifre hatalı.');
-  }
-  var ad = uye.ad + ' ' + uye.soyad;
-  log(ad, 'giris', 'Üye giriş yaptı');
-  return { token: tokenUret({ rol: ROL.UYE, id: uye.id, ad: ad }), rol: ROL.UYE, ad: ad, takim: ayarOku('takim_adi') };
-}
-
-/** Giriş ekranındaki isim listesi — şifre bilgisi içermez. */
-function acikUyeListesi() {
+  var u = satirlar(TABS.UYELER).filter(esles)[0];
+  if (!u) { log(k, 'giris_hata', 'bulunamadı'); throw new Error('Kullanıcı adı veya şifre hatalı.'); }
+  if (String(u.aktif) === 'false') throw new Error('Bu hesap pasif durumda.');
+  if (sifreHash(sifre, u.salt) !== String(u.sifre_hash)) { log(k, 'giris_hata', 'üye şifre'); throw new Error('Kullanıcı adı veya şifre hatalı.'); }
+  var uad = u.ad + ' ' + u.soyad;
+  log(uad, 'giris', 'üye');
   return {
-    takim: ayarOku('takim_adi'),
-    uyeler: satirlar(TABS.UYELER)
-      .filter(function (u) { return String(u.aktif) !== 'false'; })
-      .map(function (u) { return { id: u.id, ad: u.ad + ' ' + u.soyad }; })
-      .sort(function (a, b) { return a.ad.localeCompare(b.ad, 'tr'); })
+    token: tokenUret({ rol: ROL.UYE, id: u.id, ad: uad }),
+    rol: ROL.UYE, rolAdi: ROL_ADI.uye, ad: uad, takim: ayarOku('takim_adi'),
+    yetkiler: yetkiler(ROL.UYE, u)
   };
 }
 
-// ====================== 8) HESAPLAMA ======================
+function oturumBilgisi(d) {
+  var k = kimlik(d.token);
+  return {
+    rol: k.rol, rolAdi: ROL_ADI[k.rol] || k.rol, ad: k.ad,
+    takim: ayarOku('takim_adi'), yetkiler: yetkiler(k.rol, k.kayit)
+  };
+}
+
+// ====================== 8) KATILIMCILAR & HESAPLAMA ======================
+/** Yoklamaya dahil olan herkes: aktif üyeler + katılım takibi açık kaptanlar. */
+function katilimcilar() {
+  var liste = satirlar(TABS.UYELER)
+    .filter(function (u) { return String(u.aktif) !== 'false'; })
+    .map(function (u) {
+      return { id: String(u.id), ad: u.ad, soyad: u.soyad, tamAd: u.ad + ' ' + u.soyad,
+               eposta: String(u.eposta || ''), kullanici_adi: String(u.kullanici_adi || ''),
+               kaynak: 'uye', ekleyen: String(u.ekleyen || ''), _satir: u._satir };
+    });
+  satirlar(TABS.YETKILILER)
+    .filter(function (y) { return String(y.rol) === ROL.KAPTAN && String(y.uye_takibi) === 'true' && String(y.aktif) !== 'false'; })
+    .forEach(function (y) {
+      liste.push({ id: String(y.id), ad: y.ad, soyad: y.soyad, tamAd: y.ad + ' ' + y.soyad,
+                   eposta: String(y.eposta || ''), kullanici_adi: String(y.kullanici_adi || ''),
+                   kaynak: 'kaptan', ekleyen: String(y.ekleyen || ''), _satir: y._satir });
+    });
+  return liste.sort(function (a, b) { return a.tamAd.localeCompare(b.tamAd, 'tr'); });
+}
+
+function varsayilanPencere() { return Number(ayarOku('mazeret_pencere_saat') || SETUP.MAZERET_PENCERE_SAAT); }
+
 function calismaDetay(c) {
-  var bit = birlestir(c.tarih, c.bitis);
-  var basla = birlestir(c.tarih, c.baslangic);
-  var pencere = Number(ayarOku('mazeret_pencere_saat') || SETUP.MAZERET_PENCERE_SAAT);
-  var sonTarih = new Date(bit.getTime() + pencere * 3600 * 1000);
-  var n = simdi().getTime();
+  var bit = birlestir(c.tarih, c.bitis), bas = birlestir(c.tarih, c.baslangic);
+  var sonMetin = String(c.mazeret_son || '');
+  if (!sonMetin) sonMetin = zamanMetin(new Date(bit.getTime() + varsayilanPencere() * 3600000));
+  var son = metinZaman(sonMetin), n = simdi().getTime();
   return {
     id: String(c.id), tarih: gunduzTarih(c.tarih),
     baslangic: saatMetin(c.baslangic), bitis: saatMetin(c.bitis),
     baslik: c.baslik || 'Takım Çalışması', aciklama: c.aciklama || '',
-    gecti: n > bit.getTime(), basladi: n >= basla.getTime(),
-    mazeretSonTarih: zamanMetin(sonTarih), mazeretAcik: n <= sonTarih.getTime(),
-    _satir: c._satir
+    gecti: n > bit.getTime(), basladi: n >= bas.getTime(),
+    mazeretSon: sonMetin, mazeretAcik: n <= son.getTime(),
+    // Mutlak zaman damgaları: arayüz bunları tarayıcının saat dilimine çevirir
+    basISO: isoUTC(bas), bitISO: isoUTC(bit), mazeretSonISO: isoUTC(son),
+    olusturan: String(c.olusturan || ''), _satir: c._satir
   };
 }
 
-/**
- * Nihai durum kuralı:
- *  1. Yetkili "var" işaretlediyse  → VAR  (mazeret olsa bile bozulmaz)
- *  2. Onaylanmış mazeret varsa     → MAZERETLİ
- *  3. Yetkili "mazeretli" dediyse  → MAZERETLİ
- *  4. Diğer her durumda (işaretsiz / bekleyen / reddedilmiş) → YOK
- */
-function yoklamaDurumu(calismaId, uyeId, yoklamalar, mazeretler) {
-  var y = yoklamalar.filter(function (x) {
-    return String(x.calisma_id) === String(calismaId) && String(x.uye_id) === String(uyeId);
-  })[0];
+function yoklamaDurumu(cId, uId, yoklamalar, mazeretler) {
+  var y = yoklamalar.filter(function (x) { return String(x.calisma_id) === String(cId) && String(x.uye_id) === String(uId); })[0];
   if (y && String(y.durum) === DURUM.VAR) return DURUM.VAR;
-  var m = mazeretler.filter(function (x) {
-    return String(x.calisma_id) === String(calismaId) && String(x.uye_id) === String(uyeId);
-  })[0];
+  var m = mazeretler.filter(function (x) { return String(x.calisma_id) === String(cId) && String(x.uye_id) === String(uId); })[0];
   if (m && String(m.durum) === MAZERET_DURUM.ONAYLANDI) return DURUM.MAZERETLI;
   if (y && String(y.durum) === DURUM.MAZERETLI) return DURUM.MAZERETLI;
   return DURUM.YOK;
 }
 
-function istatistik(uyeId, calismalar, yoklamalar, mazeretler) {
+function istatistik(uId, calismalar, yoklamalar, mazeretler) {
   var v = 0, yk = 0, mz = 0, toplam = 0;
   calismalar.forEach(function (c) {
     if (!c.gecti) return;
     toplam++;
-    var dur = yoklamaDurumu(c.id, uyeId, yoklamalar, mazeretler);
-    if (dur === DURUM.VAR) v++; else if (dur === DURUM.MAZERETLI) mz++; else yk++;
+    var d = yoklamaDurumu(c.id, uId, yoklamalar, mazeretler);
+    if (d === DURUM.VAR) v++; else if (d === DURUM.MAZERETLI) mz++; else yk++;
   });
-  var gecerli = v + yk;
-  return {
-    toplam: toplam, var: v, yok: yk, mazeretli: mz,
-    oran: gecerli > 0 ? Math.round((v / gecerli) * 1000) / 10 : null,
-    genelOran: toplam > 0 ? Math.round((v / toplam) * 1000) / 10 : null
-  };
+  var g = v + yk;
+  return { toplam: toplam, var: v, yok: yk, mazeretli: mz,
+           oran: g > 0 ? Math.round(v / g * 1000) / 10 : null,
+           genelOran: toplam > 0 ? Math.round(v / toplam * 1000) / 10 : null };
 }
 
 // ====================== 9) YETKİLİ PANELİ ======================
 function yetkiliPanel(d) {
-  var p = yetkiliGerek(d.token);
-  var uyeler = satirlar(TABS.UYELER);
+  var k = kimlik(d.token);
+  var Y = yetkiler(k.rol, k.kayit);
+  if (!Y.takvimYonetebilir && !Y.yoklamaAlabilir) throw new Error('Bu panele erişim yetkin yok.');
+
   var calismalar = satirlar(TABS.CALISMA).map(calismaDetay)
     .sort(function (a, b) { return (b.tarih + b.baslangic).localeCompare(a.tarih + a.baslangic); });
-  var yoklamalar = satirlar(TABS.YOKLAMA);
-  var mazeretler = satirlar(TABS.MAZERET);
-
-  var uyeKart = uyeler.map(function (u) {
-    return {
-      id: String(u.id), ad: u.ad, soyad: u.soyad, tamAd: u.ad + ' ' + u.soyad,
-      eposta: u.eposta || '', aktif: String(u.aktif) !== 'false',
-      ekleyen: u.ekleyen || '',
-      ist: istatistik(u.id, calismalar, yoklamalar, mazeretler)
-    };
-  }).sort(function (a, b) { return a.tamAd.localeCompare(b.tamAd, 'tr'); });
-
-  var secili = d.calismaId
-    ? calismalar.filter(function (c) { return c.id === String(d.calismaId); })[0]
-    : (calismalar.filter(function (c) { return c.gecti; })[0] || calismalar[0]);
-
-  var tablo = [];
-  if (secili) {
-    tablo = uyeKart.filter(function (u) { return u.aktif; }).map(function (u) {
-      var y = yoklamalar.filter(function (x) { return String(x.calisma_id) === secili.id && String(x.uye_id) === u.id; })[0];
-      var m = mazeretler.filter(function (x) { return String(x.calisma_id) === secili.id && String(x.uye_id) === u.id; })[0];
-      return {
-        uyeId: u.id, tamAd: u.tamAd,
-        isaret: y ? String(y.durum) : DURUM.BOS,
-        nihai: yoklamaDurumu(secili.id, u.id, yoklamalar, mazeretler),
-        mazeret: m ? { id: String(m.id), gerekce: m.gerekce, durum: String(m.durum), gonderim: String(m.gonderim) } : null
-      };
-    });
-  }
-
-  var bekleyen = mazeretler.filter(function (m) { return String(m.durum) === MAZERET_DURUM.BEKLIYOR; }).map(function (m) {
-    var u = uyeler.filter(function (x) { return String(x.id) === String(m.uye_id); })[0];
-    var c = calismalar.filter(function (x) { return x.id === String(m.calisma_id); })[0];
-    return {
-      id: String(m.id), uyeAd: u ? u.ad + ' ' + u.soyad : '(silinmiş üye)',
-      calisma: c ? c.tarih + ' · ' + c.baslangic + '-' + c.bitis : '(silinmiş çalışma)',
-      gerekce: m.gerekce, gonderim: String(m.gonderim)
-    };
-  }).sort(function (a, b) { return String(b.gonderim).localeCompare(String(a.gonderim)); });
-
-  var gecmis = mazeretler.filter(function (m) { return String(m.durum) !== MAZERET_DURUM.BEKLIYOR; }).map(function (m) {
-    var u = uyeler.filter(function (x) { return String(x.id) === String(m.uye_id); })[0];
-    var c = calismalar.filter(function (x) { return x.id === String(m.calisma_id); })[0];
-    return {
-      id: String(m.id), uyeAd: u ? u.ad + ' ' + u.soyad : '-', calisma: c ? c.tarih : '-',
-      gerekce: m.gerekce, durum: String(m.durum),
-      karar: String(m.karar_zamani || ''), kararVeren: String(m.karar_veren || '')
-    };
-  }).sort(function (a, b) { return String(b.karar).localeCompare(String(a.karar)); }).slice(0, 50);
 
   var cevap = {
     takim: ayarOku('takim_adi'),
-    benim: { ad: p.ad, rol: p.rol, eposta: String(p._kayit.eposta || '') },
-    yetkiler: {
-      yoneticiAtayabilir: p.rol === ROL.ADMIN,
-      ayarDegistirebilir: p.rol === ROL.ADMIN,
-      uyeYonetebilir: true,
-      yoklamaAlabilir: true,
-      mazeretKararVerebilir: true
-    },
-    uyeler: uyeKart, calismalar: calismalar, secili: secili || null, tablo: tablo,
-    bekleyenMazeretler: bekleyen, gecmisMazeretler: gecmis,
+    benim: { ad: k.ad, rol: k.rol, rolAdi: ROL_ADI[k.rol], eposta: String(k.kayit.eposta || ''), kullanici_adi: String(k.kayit.kullanici_adi || '') },
+    yetkiler: Y, calismalar: calismalar,
     program: JSON.parse(ayarOku('program') || '[]'),
-    pencereSaat: Number(ayarOku('mazeret_pencere_saat') || 2)
+    pencereSaat: varsayilanPencere(),
+    takimSaatDilimi: tz(), sunucuZamani: isoUTC(simdi()),
+    rolAdlari: ROL_ADI
   };
 
-  // Yönetici listesi ve takım ayarları yalnızca admine gönderilir
-  if (p.rol === ROL.ADMIN) {
+  // Kaptan (bölüm şefi): sadece takvim
+  if (!Y.yoklamaAlabilir) return cevap;
+
+  var kisiler = katilimcilar();
+  var yoklamalar = satirlar(TABS.YOKLAMA), mazeretler = satirlar(TABS.MAZERET);
+
+  cevap.uyeler = kisiler.map(function (u) {
+    return { id: u.id, ad: u.ad, soyad: u.soyad, tamAd: u.tamAd, eposta: u.eposta,
+             kullanici_adi: u.kullanici_adi, kaynak: u.kaynak, aktif: true, ekleyen: u.ekleyen,
+             ist: istatistik(u.id, calismalar, yoklamalar, mazeretler) };
+  });
+
+  // Pasif üyeler de listede görünsün (işlem yapılabilsin)
+  satirlar(TABS.UYELER).filter(function (u) { return String(u.aktif) === 'false'; }).forEach(function (u) {
+    cevap.uyeler.push({ id: String(u.id), ad: u.ad, soyad: u.soyad, tamAd: u.ad + ' ' + u.soyad,
+      eposta: String(u.eposta || ''), kullanici_adi: String(u.kullanici_adi || ''), kaynak: 'uye',
+      aktif: false, ekleyen: String(u.ekleyen || ''),
+      ist: istatistik(String(u.id), calismalar, yoklamalar, mazeretler) });
+  });
+
+  var secili = d.calismaId ? calismalar.filter(function (c) { return c.id === String(d.calismaId); })[0]
+                           : (calismalar.filter(function (c) { return c.gecti; })[0] || calismalar[0]);
+  cevap.secili = secili || null;
+  cevap.tablo = [];
+  if (secili) {
+    cevap.tablo = kisiler.map(function (u) {
+      var y = yoklamalar.filter(function (x) { return String(x.calisma_id) === secili.id && String(x.uye_id) === u.id; })[0];
+      var m = mazeretler.filter(function (x) { return String(x.calisma_id) === secili.id && String(x.uye_id) === u.id; })[0];
+      return { uyeId: u.id, tamAd: u.tamAd, kaynak: u.kaynak,
+               isaret: y ? String(y.durum) : DURUM.BOS,
+               nihai: yoklamaDurumu(secili.id, u.id, yoklamalar, mazeretler),
+               isaretleyen: y ? String(y.isaretleyen || '') : '',
+               mazeret: m ? { id: String(m.id), gerekce: m.gerekce, durum: String(m.durum), gonderim: String(m.gonderim) } : null };
+    });
+  }
+
+  var adlar = {};
+  kisiler.forEach(function (u) { adlar[u.id] = u.tamAd; });
+  satirlar(TABS.UYELER).forEach(function (u) { adlar[String(u.id)] = u.ad + ' ' + u.soyad; });
+
+  cevap.bekleyenMazeretler = mazeretler.filter(function (m) { return String(m.durum) === MAZERET_DURUM.BEKLIYOR; })
+    .map(function (m) {
+      var c = calismalar.filter(function (x) { return x.id === String(m.calisma_id); })[0];
+      return { id: String(m.id), uyeAd: adlar[String(m.uye_id)] || '(silinmiş)',
+               calisma: c ? c.tarih + ' · ' + c.baslangic + '-' + c.bitis : '(silinmiş)',
+               calismaTarih: c ? c.tarih : '', ileriTarihli: c ? !c.gecti : false,
+               gerekce: m.gerekce, gonderim: String(m.gonderim) };
+    }).sort(function (a, b) { return String(b.gonderim).localeCompare(String(a.gonderim)); });
+
+  cevap.gecmisMazeretler = mazeretler.filter(function (m) { return String(m.durum) !== MAZERET_DURUM.BEKLIYOR; })
+    .map(function (m) {
+      var c = calismalar.filter(function (x) { return x.id === String(m.calisma_id); })[0];
+      return { id: String(m.id), uyeAd: adlar[String(m.uye_id)] || '-', calisma: c ? c.tarih : '-',
+               gerekce: m.gerekce, durum: String(m.durum),
+               karar: String(m.karar_zamani || ''), kararVeren: String(m.karar_veren || '') };
+    }).sort(function (a, b) { return String(b.karar).localeCompare(String(a.karar)); }).slice(0, 50);
+
+  if (Y.yetkiliAtayabilir) {
     cevap.yetkililer = satirlar(TABS.YETKILILER).map(function (y) {
-      return {
-        id: String(y.id), ad: y.ad, soyad: y.soyad, tamAd: y.ad + ' ' + y.soyad,
-        eposta: String(y.eposta), rol: String(y.rol), aktif: String(y.aktif) !== 'false',
-        olusturma: String(y.olusturma || ''), kendisi: String(y.id) === String(p.id)
-      };
+      return { id: String(y.id), ad: y.ad, soyad: y.soyad, tamAd: y.ad + ' ' + y.soyad,
+               eposta: String(y.eposta), kullanici_adi: String(y.kullanici_adi || ''),
+               rol: String(y.rol), rolAdi: ROL_ADI[String(y.rol)] || String(y.rol),
+               aktif: String(y.aktif) !== 'false', uyeTakibi: String(y.uye_takibi) === 'true',
+               olusturma: String(y.olusturma || ''), kendisi: String(y.id) === String(k.id) };
     }).sort(function (a, b) {
-      if (a.rol !== b.rol) return a.rol === ROL.ADMIN ? -1 : 1;
+      var s = { admin: 0, yonetici: 1, kaptan: 2 };
+      if (s[a.rol] !== s[b.rol]) return s[a.rol] - s[b.rol];
       return a.tamAd.localeCompare(b.tamAd, 'tr');
     });
-    cevap.ayarlar = {
-      takim_adi: ayarOku('takim_adi'),
-      mazeret_pencere_saat: Number(ayarOku('mazeret_pencere_saat') || 2),
-      site_adresi: ayarOku('site_adresi'),
-      program: JSON.parse(ayarOku('program') || '[]')
-    };
+  }
+  if (Y.ayarDegistirebilir) {
+    cevap.ayarlar = { takim_adi: ayarOku('takim_adi'), mazeret_pencere_saat: varsayilanPencere(),
+                      site_adresi: ayarOku('site_adresi'), program: JSON.parse(ayarOku('program') || '[]') };
   }
   return cevap;
 }
 
-// ---------- Yönetici yönetimi (SADECE ADMIN) ----------
-function yoneticiEkle(d) {
-  var p = adminGerek(d.token);
+// ---------- Yetkili yönetimi (SADECE ADMIN) ----------
+function yetkiliEkle(d) {
+  var k = adminGerek(d.token);
   var ad = String(d.ad || '').trim(), soyad = String(d.soyad || '').trim();
-  var eposta = String(d.eposta || '').trim().toLowerCase();
-  var sifre = String(d.sifre || '');
-  var rol = d.rol === ROL.ADMIN ? ROL.ADMIN : ROL.YONETICI;
+  var eposta = String(d.eposta || '').trim().toLowerCase(), sifre = String(d.sifre || '');
+  var rol = [ROL.ADMIN, ROL.YONETICI, ROL.KAPTAN].indexOf(d.rol) >= 0 ? d.rol : ROL.YONETICI;
 
   if (!ad || !soyad) throw new Error('Ad ve soyad zorunlu.');
   if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(eposta)) throw new Error('Geçerli bir e-posta adresi gir.');
-  if (sifre.length < 6) throw new Error('Yetkili şifresi en az 6 karakter olmalı.');
-  if (satirlar(TABS.YETKILILER).filter(function (y) { return String(y.eposta).trim().toLowerCase() === eposta; })[0]) {
-    throw new Error('Bu e-posta ile kayıtlı bir yetkili zaten var.');
+  if (sifre.length < 6) throw new Error('Şifre en az 6 karakter olmalı.');
+  var kullanilan = tumKullaniciAdlari();
+  if (satirlar(TABS.YETKILILER).filter(function (y) { return String(y.eposta).trim().toLowerCase() === eposta; })[0] ||
+      satirlar(TABS.UYELER).filter(function (u) { return String(u.eposta).trim().toLowerCase() === eposta; })[0]) {
+    throw new Error('Bu e-posta zaten kayıtlı.');
   }
+  var ka = String(d.kullaniciAdi || '').trim().toLowerCase() || kullaniciAdiUret(ad, soyad, eposta);
+  if (kullanilan[ka]) throw new Error('Bu kullanıcı adı zaten kullanılıyor: ' + ka);
 
   var salt = Utilities.getUuid();
   ekle(TABS.YETKILILER, {
-    id: yeniId(rol === ROL.ADMIN ? 'a' : 'y'), ad: ad, soyad: soyad, eposta: eposta,
+    id: yeniId(rol.charAt(0)), ad: ad, soyad: soyad, eposta: eposta, kullanici_adi: ka,
     sifre_hash: sifreHash(sifre, salt), salt: salt, rol: rol, aktif: 'true',
-    olusturma: zamanMetin(simdi()), ekleyen: p.ad
+    uye_takibi: (rol === ROL.KAPTAN && d.uyeTakibi) ? 'true' : 'false',
+    olusturma: zamanMetin(simdi()), ekleyen: k.ad
   });
-  log(p.ad, 'yetkili_ekle', rol + ': ' + ad + ' ' + soyad + ' (' + eposta + ')');
+  log(k.ad, 'yetkili_ekle', ROL_ADI[rol] + ': ' + ad + ' ' + soyad);
 
-  // Bilgilendirme maili
   try {
     MailApp.sendEmail({
-      to: eposta,
-      subject: '[' + ayarOku('takim_adi') + '] ' + (rol === ROL.ADMIN ? 'Admin' : 'Yönetici') + ' olarak atandın',
-      htmlBody: '<p>Merhaba ' + kacir(ad) + ',</p>' +
-        '<p><b>' + kacir(ayarOku('takim_adi')) + '</b> yoklama sisteminde <b>' +
-        (rol === ROL.ADMIN ? 'admin' : 'yönetici') + '</b> olarak yetkilendirildin.</p>' +
-        '<p>Giriş e-postası: <b>' + kacir(eposta) + '</b><br>Şifren ' + kacir(p.ad) + ' tarafından sana iletilecek.</p>' +
-        (ayarOku('site_adresi') ? '<p><a href="' + kacir(ayarOku('site_adresi')) + '">Sisteme giriş yap</a></p>' : '') +
-        '<p style="color:#6b7280;font-size:13px">İlk girişten sonra şifreni panelden değiştirmen önerilir.</p>'
+      to: eposta, subject: '[' + ayarOku('takim_adi') + '] ' + ROL_ADI[rol] + ' olarak atandın',
+      htmlBody: '<p>Merhaba ' + kacir(ad) + ',</p><p><b>' + kacir(ayarOku('takim_adi')) +
+        '</b> yoklama sisteminde <b>' + ROL_ADI[rol] + '</b> olarak yetkilendirildin.</p>' +
+        '<p>Giriş: <b>' + kacir(eposta) + '</b> (veya kullanıcı adı: <b>' + kacir(ka) + '</b>)<br>Şifreni ' + kacir(k.ad) + ' iletecek.</p>' +
+        (ayarOku('site_adresi') ? '<p><a href="' + kacir(ayarOku('site_adresi')) + '">Sisteme git</a></p>' : '')
     });
   } catch (e) { log('sistem', 'mail_hata', e.message); }
-
-  return { mesaj: ad + ' ' + soyad + ' ' + (rol === ROL.ADMIN ? 'admin' : 'yönetici') + ' olarak eklendi.' };
+  return { mesaj: ad + ' ' + soyad + ' — ' + ROL_ADI[rol] + ' olarak eklendi.' };
 }
 
-function yoneticiGuncelle(d) {
-  var p = adminGerek(d.token);
+function yetkiliGuncelle(d) {
+  var k = adminGerek(d.token);
   var y = satirlar(TABS.YETKILILER).filter(function (x) { return String(x.id) === String(d.yetkiliId); })[0];
   if (!y) throw new Error('Yetkili bulunamadı.');
-
   var yeni = {};
-  if (d.ad)    yeni.ad = String(d.ad).trim();
+  if (d.ad) yeni.ad = String(d.ad).trim();
   if (d.soyad) yeni.soyad = String(d.soyad).trim();
   if (d.eposta) {
-    var ep = String(d.eposta).trim().toLowerCase();
-    if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(ep)) throw new Error('Geçerli bir e-posta adresi gir.');
-    var cakisma = satirlar(TABS.YETKILILER).filter(function (x) {
-      return String(x.eposta).trim().toLowerCase() === ep && String(x.id) !== String(y.id);
-    })[0];
-    if (cakisma) throw new Error('Bu e-posta başka bir yetkilide kullanılıyor.');
-    yeni.eposta = ep;
+    var e = String(d.eposta).trim().toLowerCase();
+    if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(e)) throw new Error('Geçerli bir e-posta gir.');
+    yeni.eposta = e;
+  }
+  if (d.kullaniciAdi) {
+    var ka = String(d.kullaniciAdi).trim().toLowerCase();
+    if (tumKullaniciAdlari(y.id)[ka]) throw new Error('Bu kullanıcı adı kullanılıyor.');
+    yeni.kullanici_adi = ka;
   }
   if (d.sifre) {
     if (String(d.sifre).length < 6) throw new Error('Şifre en az 6 karakter olmalı.');
-    var salt = Utilities.getUuid();
-    yeni.salt = salt;
-    yeni.sifre_hash = sifreHash(String(d.sifre), salt);
+    var s = Utilities.getUuid(); yeni.salt = s; yeni.sifre_hash = sifreHash(String(d.sifre), s);
   }
   if (d.rol !== undefined) {
-    var yeniRol = d.rol === ROL.ADMIN ? ROL.ADMIN : ROL.YONETICI;
-    if (String(y.rol) === ROL.ADMIN && yeniRol !== ROL.ADMIN) sonAdminKontrol(y.id);
-    yeni.rol = yeniRol;
+    var r = [ROL.ADMIN, ROL.YONETICI, ROL.KAPTAN].indexOf(d.rol) >= 0 ? d.rol : ROL.YONETICI;
+    if (String(y.rol) === ROL.ADMIN && r !== ROL.ADMIN) sonAdminKontrol(y.id);
+    yeni.rol = r;
+    if (r !== ROL.KAPTAN) yeni.uye_takibi = 'false';
+  }
+  if (d.uyeTakibi !== undefined) {
+    var hedefRol = yeni.rol || String(y.rol);
+    if (hedefRol !== ROL.KAPTAN && d.uyeTakibi) throw new Error('Katılım takibi yalnızca Kaptan rolünde açılabilir.');
+    yeni.uye_takibi = d.uyeTakibi ? 'true' : 'false';
   }
   if (d.aktif !== undefined) {
-    if (String(y.id) === String(p.id) && !d.aktif) throw new Error('Kendi hesabını pasife alamazsın.');
+    if (String(y.id) === String(k.id) && !d.aktif) throw new Error('Kendi hesabını pasife alamazsın.');
     if (String(y.rol) === ROL.ADMIN && !d.aktif) sonAdminKontrol(y.id);
     yeni.aktif = d.aktif ? 'true' : 'false';
   }
   guncelle(TABS.YETKILILER, y._satir, yeni);
-  log(p.ad, 'yetkili_guncelle', y.ad + ' ' + y.soyad);
-  return { mesaj: 'Yetkili güncellendi.' };
+  log(k.ad, 'yetkili_guncelle', y.ad + ' ' + y.soyad);
+  return { mesaj: 'Güncellendi.' };
 }
 
-function yoneticiSil(d) {
-  var p = adminGerek(d.token);
+function yetkiliSil(d) {
+  var k = adminGerek(d.token);
   var y = satirlar(TABS.YETKILILER).filter(function (x) { return String(x.id) === String(d.yetkiliId); })[0];
   if (!y) throw new Error('Yetkili bulunamadı.');
-  if (String(y.id) === String(p.id)) throw new Error('Kendi hesabını silemezsin.');
+  if (String(y.id) === String(k.id)) throw new Error('Kendi hesabını silemezsin.');
   if (String(y.rol) === ROL.ADMIN) sonAdminKontrol(y.id);
   sil(TABS.YETKILILER, y._satir);
-  log(p.ad, 'yetkili_sil', y.ad + ' ' + y.soyad + ' (' + y.rol + ')');
-  return { mesaj: y.ad + ' ' + y.soyad + ' yetkili listesinden çıkarıldı.' };
+  log(k.ad, 'yetkili_sil', y.ad + ' ' + y.soyad);
+  return { mesaj: y.ad + ' ' + y.soyad + ' çıkarıldı.' };
 }
 
-function sonAdminKontrol(haricId) {
-  var kalan = satirlar(TABS.YETKILILER).filter(function (x) {
-    return String(x.rol) === ROL.ADMIN && String(x.aktif) !== 'false' && String(x.id) !== String(haricId);
-  });
-  if (!kalan.length) throw new Error('Sistemde en az bir aktif admin kalmalı. Önce başka bir admin ata.');
+function sonAdminKontrol(haric) {
+  if (!satirlar(TABS.YETKILILER).filter(function (x) {
+    return String(x.rol) === ROL.ADMIN && String(x.aktif) !== 'false' && String(x.id) !== String(haric);
+  }).length) throw new Error('Sistemde en az bir aktif admin kalmalı.');
 }
 
-/** Her yetkili kendi şifresini değiştirebilir. */
 function kendiSifreDegistir(d) {
-  var p = yetkiliGerek(d.token);
-  var y = p._kayit;
+  var k = kimlik(d.token);
+  if (k.rol === ROL.UYE) return uyeSifreDegistir(d);
+  var y = k.kayit;
   if (sifreHash(String(d.eskiSifre || ''), y.salt) !== String(y.sifre_hash)) throw new Error('Mevcut şifre hatalı.');
   if (String(d.yeniSifre || '').length < 6) throw new Error('Yeni şifre en az 6 karakter olmalı.');
-  var salt = Utilities.getUuid();
-  guncelle(TABS.YETKILILER, y._satir, { salt: salt, sifre_hash: sifreHash(String(d.yeniSifre), salt) });
-  log(p.ad, 'sifre_degisti', '');
+  var s = Utilities.getUuid();
+  guncelle(TABS.YETKILILER, y._satir, { salt: s, sifre_hash: sifreHash(String(d.yeniSifre), s) });
+  log(k.ad, 'sifre_degisti', '');
   return { mesaj: 'Şifren değiştirildi.' };
 }
 
 // ---------- Üye yönetimi (ADMIN + YÖNETİCİ) ----------
 function uyeEkle(d) {
-  var p = yetkiliGerek(d.token);
-  var ad = String(d.ad || '').trim(), soyad = String(d.soyad || '').trim(), sifre = String(d.sifre || '').trim();
+  var k = yoklamaGerek(d.token);
+  var ad = String(d.ad || '').trim(), soyad = String(d.soyad || '').trim();
+  var sifre = String(d.sifre || '').trim(), eposta = String(d.eposta || '').trim().toLowerCase();
   if (!ad || !soyad) throw new Error('Ad ve soyad zorunlu.');
-  if (sifre.length < 4) throw new Error('Üye şifresi en az 4 karakter olmalı.');
+  if (sifre.length < 4) throw new Error('Şifre en az 4 karakter olmalı.');
+  if (eposta && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(eposta)) throw new Error('Geçerli bir e-posta gir.');
   if (satirlar(TABS.UYELER).filter(function (u) {
     return (u.ad + ' ' + u.soyad).toLocaleLowerCase('tr') === (ad + ' ' + soyad).toLocaleLowerCase('tr');
   })[0]) throw new Error('Bu isimde bir üye zaten var.');
+  if (eposta && (satirlar(TABS.UYELER).filter(function (u) { return String(u.eposta).toLowerCase() === eposta; })[0] ||
+                 satirlar(TABS.YETKILILER).filter(function (y) { return String(y.eposta).toLowerCase() === eposta; })[0])) {
+    throw new Error('Bu e-posta zaten kayıtlı.');
+  }
+
+  var kullanilan = tumKullaniciAdlari();
+  var ka = String(d.kullaniciAdi || '').trim().toLowerCase();
+  if (ka && kullanilan[ka]) throw new Error('Bu kullanıcı adı kullanılıyor: ' + ka);
+  if (!ka) ka = benzersizKullaniciAdi(kullaniciAdiUret(ad, soyad, eposta), kullanilan);
 
   var salt = Utilities.getUuid();
-  var uye = {
-    id: yeniId('u'), ad: ad, soyad: soyad, eposta: String(d.eposta || '').trim(),
+  ekle(TABS.UYELER, {
+    id: yeniId('u'), ad: ad, soyad: soyad, eposta: eposta, kullanici_adi: ka,
     sifre_hash: sifreHash(sifre, salt), salt: salt, aktif: 'true',
-    olusturma: zamanMetin(simdi()), ekleyen: p.ad
-  };
-  ekle(TABS.UYELER, uye);
-  log(p.ad, 'uye_ekle', ad + ' ' + soyad);
-  return { id: uye.id, mesaj: ad + ' ' + soyad + ' eklendi.' };
+    olusturma: zamanMetin(simdi()), ekleyen: k.ad
+  });
+  log(k.ad, 'uye_ekle', ad + ' ' + soyad);
+  return { mesaj: ad + ' ' + soyad + ' eklendi. Kullanıcı adı: ' + ka, kullaniciAdi: ka };
 }
 
 function uyeGuncelle(d) {
-  var p = yetkiliGerek(d.token);
-  var uye = satirlar(TABS.UYELER).filter(function (u) { return String(u.id) === String(d.uyeId); })[0];
-  if (!uye) throw new Error('Üye bulunamadı.');
+  var k = yoklamaGerek(d.token);
+  var u = satirlar(TABS.UYELER).filter(function (x) { return String(x.id) === String(d.uyeId); })[0];
+  if (!u) throw new Error('Üye bulunamadı.');
   var yeni = {};
-  if (d.ad)    yeni.ad = String(d.ad).trim();
+  if (d.ad) yeni.ad = String(d.ad).trim();
   if (d.soyad) yeni.soyad = String(d.soyad).trim();
-  if (d.eposta !== undefined) yeni.eposta = String(d.eposta).trim();
-  if (d.aktif !== undefined)  yeni.aktif = d.aktif ? 'true' : 'false';
+  if (d.eposta !== undefined) {
+    var e = String(d.eposta).trim().toLowerCase();
+    if (e && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(e)) throw new Error('Geçerli bir e-posta gir.');
+    yeni.eposta = e;
+  }
+  if (d.kullaniciAdi) {
+    var ka = String(d.kullaniciAdi).trim().toLowerCase();
+    if (tumKullaniciAdlari(u.id)[ka]) throw new Error('Bu kullanıcı adı kullanılıyor.');
+    yeni.kullanici_adi = ka;
+  }
+  if (d.aktif !== undefined) yeni.aktif = d.aktif ? 'true' : 'false';
   if (d.sifre) {
     if (String(d.sifre).length < 4) throw new Error('Şifre en az 4 karakter olmalı.');
-    var salt = Utilities.getUuid();
-    yeni.salt = salt;
-    yeni.sifre_hash = sifreHash(String(d.sifre), salt);
+    var s = Utilities.getUuid(); yeni.salt = s; yeni.sifre_hash = sifreHash(String(d.sifre), s);
   }
-  guncelle(TABS.UYELER, uye._satir, yeni);
-  log(p.ad, 'uye_guncelle', uye.ad + ' ' + uye.soyad);
+  guncelle(TABS.UYELER, u._satir, yeni);
+  log(k.ad, 'uye_guncelle', u.ad + ' ' + u.soyad);
   return { mesaj: 'Üye güncellendi.' };
 }
 
 function uyeSil(d) {
-  var p = yetkiliGerek(d.token);
-  var uye = satirlar(TABS.UYELER).filter(function (u) { return String(u.id) === String(d.uyeId); })[0];
-  if (!uye) throw new Error('Üye bulunamadı.');
+  var k = yoklamaGerek(d.token);
+  var u = satirlar(TABS.UYELER).filter(function (x) { return String(x.id) === String(d.uyeId); })[0];
+  if (!u) throw new Error('Üye bulunamadı.');
   satirlar(TABS.YOKLAMA).filter(function (y) { return String(y.uye_id) === String(d.uyeId); })
     .sort(function (a, b) { return b._satir - a._satir; }).forEach(function (y) { sil(TABS.YOKLAMA, y._satir); });
   satirlar(TABS.MAZERET).filter(function (m) { return String(m.uye_id) === String(d.uyeId); })
     .sort(function (a, b) { return b._satir - a._satir; }).forEach(function (m) { sil(TABS.MAZERET, m._satir); });
-  sil(TABS.UYELER, uye._satir);
-  log(p.ad, 'uye_sil', uye.ad + ' ' + uye.soyad);
-  return { mesaj: uye.ad + ' ' + uye.soyad + ' silindi.' };
+  sil(TABS.UYELER, u._satir);
+  log(k.ad, 'uye_sil', u.ad + ' ' + u.soyad);
+  return { mesaj: u.ad + ' ' + u.soyad + ' silindi.' };
 }
 
-// ---------- Çalışma / takvim (ADMIN + YÖNETİCİ) ----------
+// ---------- Takvim (ADMIN + YÖNETİCİ + KAPTAN) ----------
 function calismaEkle(d) {
-  var p = yetkiliGerek(d.token);
+  var k = takvimGerek(d.token);
   var tarih = String(d.tarih || '').slice(0, 10);
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(tarih)) throw new Error('Tarih YYYY-AA-GG biçiminde olmalı.');
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(tarih)) throw new Error('Tarih YYYY-AA-GG olmalı.');
   var bas = String(d.baslangic || '16:30').slice(0, 5), bit = String(d.bitis || '17:30').slice(0, 5);
-  if (!/^\d{2}:\d{2}$/.test(bas) || !/^\d{2}:\d{2}$/.test(bit)) throw new Error('Saatler SS:DD biçiminde olmalı.');
+  if (!/^\d{2}:\d{2}$/.test(bas) || !/^\d{2}:\d{2}$/.test(bit)) throw new Error('Saatler SS:DD olmalı.');
   if (bit <= bas) throw new Error('Bitiş saati başlangıçtan sonra olmalı.');
   if (satirlar(TABS.CALISMA).filter(function (c) {
     return gunduzTarih(c.tarih) === tarih && saatMetin(c.baslangic) === bas;
   })[0]) throw new Error('Bu tarih ve saatte bir çalışma zaten var.');
 
-  var c = {
-    id: yeniId('c'), tarih: tarih, baslangic: bas, bitis: bit,
-    baslik: String(d.baslik || 'Takım Çalışması').trim(),
-    aciklama: String(d.aciklama || '').trim(), olusturma: zamanMetin(simdi())
-  };
+  var son = mazeretSonHesapla(d.mazeretSon, tarih, bit);
+  var c = { id: yeniId('c'), tarih: tarih, baslangic: bas, bitis: bit,
+            baslik: String(d.baslik || 'Takım Çalışması').trim(),
+            aciklama: String(d.aciklama || '').trim(), mazeret_son: son,
+            olusturma: zamanMetin(simdi()), olusturan: k.ad };
   ekle(TABS.CALISMA, c);
-  log(p.ad, 'calisma_ekle', tarih + ' ' + bas);
-  return { id: c.id, mesaj: 'Çalışma eklendi: ' + tarih + ' ' + bas + '-' + bit };
+  log(k.ad, 'calisma_ekle', tarih + ' ' + bas);
+
+  var bildirim = d.bildirimGonder !== false ? yeniCalismaBildirimi([c], k.ad) : 0;
+  return { id: c.id, mesaj: 'Çalışma eklendi: ' + tarih + ' ' + bas + '-' + bit +
+           (bildirim ? ' · ' + bildirim + ' kişiye bildirim gönderildi' : '') };
+}
+
+function calismaGuncelle(d) {
+  var k = takvimGerek(d.token);
+  var c = satirlar(TABS.CALISMA).filter(function (x) { return String(x.id) === String(d.calismaId); })[0];
+  if (!c) throw new Error('Çalışma bulunamadı.');
+  var yeni = {};
+  if (d.baslik) yeni.baslik = String(d.baslik).trim();
+  if (d.aciklama !== undefined) yeni.aciklama = String(d.aciklama).trim();
+  if (d.baslangic) yeni.baslangic = String(d.baslangic).slice(0, 5);
+  if (d.bitis) yeni.bitis = String(d.bitis).slice(0, 5);
+  if (d.mazeretSon) {
+    if (!/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}$/.test(String(d.mazeretSon))) throw new Error('Mazeret son tarihi YYYY-AA-GG SS:DD olmalı.');
+    yeni.mazeret_son = String(d.mazeretSon);
+  }
+  guncelle(TABS.CALISMA, c._satir, yeni);
+  log(k.ad, 'calisma_guncelle', gunduzTarih(c.tarih));
+  return { mesaj: 'Çalışma güncellendi.' };
 }
 
 function calismaSil(d) {
-  var p = yetkiliGerek(d.token);
+  var k = takvimGerek(d.token);
   var c = satirlar(TABS.CALISMA).filter(function (x) { return String(x.id) === String(d.calismaId); })[0];
   if (!c) throw new Error('Çalışma bulunamadı.');
   satirlar(TABS.YOKLAMA).filter(function (y) { return String(y.calisma_id) === String(d.calismaId); })
@@ -695,13 +845,22 @@ function calismaSil(d) {
   satirlar(TABS.MAZERET).filter(function (m) { return String(m.calisma_id) === String(d.calismaId); })
     .sort(function (a, b) { return b._satir - a._satir; }).forEach(function (m) { sil(TABS.MAZERET, m._satir); });
   sil(TABS.CALISMA, c._satir);
-  log(p.ad, 'calisma_sil', gunduzTarih(c.tarih));
+  log(k.ad, 'calisma_sil', gunduzTarih(c.tarih));
   return { mesaj: 'Çalışma silindi.' };
 }
 
-/** Haftalık programdan (Pzt/Cum 16:30 gibi) tarih aralığına çalışma üretir. */
+function mazeretSonHesapla(verilen, tarih, bitis) {
+  if (verilen) {
+    var v = String(verilen).replace('T', ' ').slice(0, 16);
+    if (!/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}$/.test(v)) throw new Error('Mazeret son tarihi YYYY-AA-GG SS:DD olmalı.');
+    return v;
+  }
+  return zamanMetin(new Date(birlestir(tarih, bitis).getTime() + varsayilanPencere() * 3600000));
+}
+
+/** Haftalık programdan toplu üretim. Toplu üretimde bildirim maili GÖNDERİLMEZ. */
 function programdanUret(d) {
-  var p = yetkiliGerek(d.token);
+  var k = takvimGerek(d.token);
   var program = JSON.parse(ayarOku('program') || '[]');
   if (!program.length) throw new Error('Haftalık program tanımlı değil.');
   var bas = new Date(String(d.baslangicTarih) + 'T12:00:00Z');
@@ -716,129 +875,180 @@ function programdanUret(d) {
   while (g.getTime() <= bit.getTime()) {
     var isoGun = g.getUTCDay() === 0 ? 7 : g.getUTCDay();
     var t = Utilities.formatDate(g, 'UTC', 'yyyy-MM-dd');
-    program.forEach(function (pr) {
-      if (Number(pr.gun) !== isoGun) return;
-      var anahtar = t + '|' + pr.baslangic;
+    program.forEach(function (p) {
+      if (Number(p.gun) !== isoGun) return;
+      var anahtar = t + '|' + p.baslangic;
       if (mevcut[anahtar]) return;
-      ekle(TABS.CALISMA, {
-        id: yeniId('c'), tarih: t, baslangic: pr.baslangic, bitis: pr.bitis,
-        baslik: pr.baslik || 'Takım Çalışması', aciklama: '', olusturma: zamanMetin(simdi())
-      });
-      mevcut[anahtar] = true;
-      sayac++;
+      ekle(TABS.CALISMA, { id: yeniId('c'), tarih: t, baslangic: p.baslangic, bitis: p.bitis,
+        baslik: p.baslik || 'Takım Çalışması', aciklama: '',
+        mazeret_son: mazeretSonHesapla(null, t, p.bitis),
+        olusturma: zamanMetin(simdi()), olusturan: k.ad });
+      mevcut[anahtar] = true; sayac++;
     });
     g = new Date(g.getTime() + 86400000);
   }
-  log(p.ad, 'program_uret', sayac + ' çalışma');
-  return { mesaj: sayac + ' çalışma takvime eklendi.' };
+  log(k.ad, 'program_uret', sayac + ' çalışma');
+  return { mesaj: sayac + ' çalışma takvime eklendi. (Toplu üretimde bildirim maili gönderilmez.)' };
+}
+
+/** Tek tek eklenen çalışmalar için üyelere özet bildirim. */
+function yeniCalismaBildirimi(calismalar, ekleyen) {
+  var alicilar = katilimcilar().map(function (u) { return u.eposta; })
+    .filter(function (e) { return e && e.indexOf('@') > 0; });
+  if (!alicilar.length) return 0;
+
+  var satirlarHtml = calismalar.map(function (c) {
+    var son = c.mazeret_son || mazeretSonHesapla(null, c.tarih, c.bitis);
+    return '<tr><td style="padding:8px 12px;border-bottom:1px solid #eee"><b>' + kacir(gunduzTarih(c.tarih)) + '</b><br>' +
+      '<span style="color:#6b7280;font-size:13px">' + kacir(saatMetin(c.baslangic) + '–' + saatMetin(c.bitis) + ' · ' + (c.baslik || 'Takım Çalışması')) + '</span></td>' +
+      '<td style="padding:8px 12px;border-bottom:1px solid #eee;font-size:13px;color:#6b7280">Mazeret son:<br><b style="color:#111">' + kacir(son) + '</b></td></tr>';
+  }).join('');
+
+  var html = '<div style="font-family:system-ui,Segoe UI,Arial,sans-serif;max-width:560px;margin:auto;color:#111">' +
+    '<div style="background:#0f172a;color:#fff;padding:18px 22px;border-radius:12px 12px 0 0">' +
+      '<div style="font-size:12px;opacity:.7;letter-spacing:.1em;text-transform:uppercase">' + kacir(ayarOku('takim_adi')) + '</div>' +
+      '<div style="font-size:21px;font-weight:700;margin-top:4px">Takvime yeni çalışma eklendi</div></div>' +
+    '<div style="border:1px solid #e5e7eb;border-top:none;border-radius:0 0 12px 12px;padding:18px 22px">' +
+      '<table style="width:100%;border-collapse:collapse;font-size:15px">' + satirlarHtml + '</table>' +
+      '<p style="color:#6b7280;font-size:13px;line-height:1.6;margin-top:16px">Gelemeyeceksen yukarıdaki son tarihe kadar mazeretini sistemden bildir. ' +
+      'İleri tarihli çalışmalar için de şimdiden mazeret bildirebilirsin.</p>' +
+      (ayarOku('site_adresi') ? '<p><a href="' + kacir(ayarOku('site_adresi')) +
+        '" style="display:inline-block;background:#2563eb;color:#fff;text-decoration:none;padding:11px 20px;border-radius:8px;font-weight:600">Takvimi aç</a></p>' : '') +
+      '<p style="color:#9ca3af;font-size:12px;margin-top:14px">Ekleyen: ' + kacir(ekleyen) + '</p></div></div>';
+
+  try {
+    MailApp.sendEmail({ to: ayarOku('yonetici_eposta') || alicilar[0],
+      bcc: alicilar.join(','),
+      subject: '[' + ayarOku('takim_adi') + '] Yeni çalışma: ' + gunduzTarih(calismalar[0].tarih),
+      htmlBody: html });
+    return alicilar.length;
+  } catch (e) { log('sistem', 'mail_hata', e.message); return 0; }
 }
 
 // ---------- Yoklama (ADMIN + YÖNETİCİ) ----------
 function isaretle(d) {
-  var p = yetkiliGerek(d.token);
-  var durum = String(d.durum);
+  var k = yoklamaGerek(d.token);
+  return isaretleIc(k, String(d.calismaId), String(d.uyeId), String(d.durum));
+}
+
+function isaretleIc(k, calismaId, uyeId, durum) {
   if ([DURUM.VAR, DURUM.YOK, DURUM.MAZERETLI, DURUM.BOS].indexOf(durum) < 0) throw new Error('Geçersiz durum.');
-  var kilit = LockService.getScriptLock();
-  kilit.waitLock(20000);
+  var kilit = LockService.getScriptLock(); kilit.waitLock(20000);
   try {
-    var mevcut = satirlar(TABS.YOKLAMA).filter(function (y) {
-      return String(y.calisma_id) === String(d.calismaId) && String(y.uye_id) === String(d.uyeId);
+    var m = satirlar(TABS.YOKLAMA).filter(function (y) {
+      return String(y.calisma_id) === calismaId && String(y.uye_id) === uyeId;
     })[0];
-    if (durum === DURUM.BOS) {
-      if (mevcut) sil(TABS.YOKLAMA, mevcut._satir);
-    } else if (mevcut) {
-      guncelle(TABS.YOKLAMA, mevcut._satir, { durum: durum, isaretleyen: p.ad, guncelleme: zamanMetin(simdi()) });
-    } else {
-      ekle(TABS.YOKLAMA, {
-        id: yeniId('y'), calisma_id: String(d.calismaId), uye_id: String(d.uyeId),
-        durum: durum, isaretleyen: p.ad, guncelleme: zamanMetin(simdi())
-      });
-    }
+    if (durum === DURUM.BOS) { if (m) sil(TABS.YOKLAMA, m._satir); }
+    else if (m) guncelle(TABS.YOKLAMA, m._satir, { durum: durum, isaretleyen: k.ad, guncelleme: zamanMetin(simdi()) });
+    else ekle(TABS.YOKLAMA, { id: yeniId('y'), calisma_id: calismaId, uye_id: uyeId,
+      durum: durum, isaretleyen: k.ad, guncelleme: zamanMetin(simdi()) });
   } finally { kilit.releaseLock(); }
   return { mesaj: 'Kaydedildi.' };
 }
 
+/** Toplu işaretleme: tümü / sadece işaretsizler. */
+function topluIsaretle(d) {
+  var k = yoklamaGerek(d.token);
+  var durum = String(d.durum);
+  var calismaId = String(d.calismaId);
+  var sadeceBos = d.sadeceBos !== false;
+  var yoklamalar = satirlar(TABS.YOKLAMA);
+  var sayac = 0;
+  katilimcilar().forEach(function (u) {
+    var m = yoklamalar.filter(function (y) {
+      return String(y.calisma_id) === calismaId && String(y.uye_id) === u.id;
+    })[0];
+    if (sadeceBos && m) return;
+    isaretleIc(k, calismaId, u.id, durum);
+    sayac++;
+  });
+  log(k.ad, 'toplu_isaret', durum + ' · ' + sayac + ' kişi');
+  return { mesaj: sayac + ' kişi "' + (durum === DURUM.VAR ? 'var' : durum === DURUM.YOK ? 'yok' : durum) + '" olarak işaretlendi.' };
+}
+
 // ---------- Mazeret kararı (ADMIN + YÖNETİCİ) ----------
 function mazeretKarar(d) {
-  var p = yetkiliGerek(d.token);
-  return mazeretKararUygula(d.mazeretId, d.karar, p.ad);
+  var k = yoklamaGerek(d.token);
+  return mazeretKararUygula(d.mazeretId, d.karar, k.ad);
 }
 
 function mazeretKararUygula(mazeretId, karar, kaynak) {
   if (['onayla', 'reddet'].indexOf(String(karar)) < 0) throw new Error('Geçersiz karar.');
   var m = satirlar(TABS.MAZERET).filter(function (x) { return String(x.id) === String(mazeretId); })[0];
   if (!m) throw new Error('Mazeret kaydı bulunamadı.');
-
   var yeniDurum = karar === 'onayla' ? MAZERET_DURUM.ONAYLANDI : MAZERET_DURUM.REDDEDILDI;
   guncelle(TABS.MAZERET, m._satir, { durum: yeniDurum, karar_zamani: zamanMetin(simdi()), karar_veren: kaynak });
 
-  var uye = satirlar(TABS.UYELER).filter(function (u) { return String(u.id) === String(m.uye_id); })[0];
-  var uyeAd = uye ? uye.ad + ' ' + uye.soyad : '(üye)';
+  var kisi = katilimcilar().filter(function (u) { return u.id === String(m.uye_id); })[0];
+  if (!kisi) {
+    var u0 = satirlar(TABS.UYELER).filter(function (x) { return String(x.id) === String(m.uye_id); })[0];
+    if (u0) kisi = { tamAd: u0.ad + ' ' + u0.soyad, eposta: String(u0.eposta || '') };
+  }
+  var uyeAd = kisi ? kisi.tamAd : '(üye)';
   log(kaynak, 'mazeret_' + yeniDurum, uyeAd);
 
-  if (uye && uye.eposta) {
+  if (kisi && kisi.eposta) {
     try {
-      MailApp.sendEmail({
-        to: uye.eposta,
+      MailApp.sendEmail({ to: kisi.eposta,
         subject: '[' + ayarOku('takim_adi') + '] Mazeretin ' + (karar === 'onayla' ? 'onaylandı' : 'reddedildi'),
         htmlBody: '<p>Merhaba ' + kacir(uyeAd) + ',</p><p>Bildirdiğin mazeret <b>' +
           (karar === 'onayla' ? 'onaylandı' : 'reddedildi') + '</b>.</p>' +
-          '<p style="color:#555">Gerekçen: ' + kacir(m.gerekce) + '</p>'
-      });
+          '<p style="color:#555">Gerekçen: ' + kacir(m.gerekce) + '</p>' });
     } catch (e) { log('sistem', 'mail_hata', e.message); }
   }
   return { mesaj: karar === 'onayla' ? 'Mazeret onaylandı.' : 'Mazeret reddedildi.', uyeAd: uyeAd, durum: yeniDurum };
 }
 
-// ---------- Takım ayarları (SADECE ADMIN) ----------
+// ---------- Ayarlar (SADECE ADMIN) ----------
 function ayarKaydet(d) {
-  var p = adminGerek(d.token);
+  var k = adminGerek(d.token);
   if (d.takim_adi) ayarYaz('takim_adi', String(d.takim_adi).trim());
   if (d.site_adresi !== undefined) ayarYaz('site_adresi', String(d.site_adresi).trim());
   if (d.mazeret_pencere_saat !== undefined) {
     var s = Number(d.mazeret_pencere_saat);
-    if (!(s >= 0 && s <= 168)) throw new Error('Mazeret penceresi 0-168 saat arasında olmalı.');
+    if (!(s >= 0 && s <= 8760)) throw new Error('Varsayılan pencere 0-8760 saat arasında olmalı.');
     ayarYaz('mazeret_pencere_saat', String(s));
   }
   if (d.program) {
     if (!Array.isArray(d.program)) throw new Error('Program listesi geçersiz.');
-    d.program.forEach(function (pr) {
-      if (!(Number(pr.gun) >= 1 && Number(pr.gun) <= 7)) throw new Error('Gün 1-7 arasında olmalı.');
-      if (!/^\d{2}:\d{2}$/.test(pr.baslangic) || !/^\d{2}:\d{2}$/.test(pr.bitis)) throw new Error('Saat SS:DD biçiminde olmalı.');
+    d.program.forEach(function (p) {
+      if (!(Number(p.gun) >= 1 && Number(p.gun) <= 7)) throw new Error('Gün 1-7 olmalı.');
+      if (!/^\d{2}:\d{2}$/.test(p.baslangic) || !/^\d{2}:\d{2}$/.test(p.bitis)) throw new Error('Saat SS:DD olmalı.');
     });
     ayarYaz('program', JSON.stringify(d.program));
   }
-  log(p.ad, 'ayar_kaydet', '');
+  log(k.ad, 'ayar_kaydet', '');
   return { mesaj: 'Ayarlar kaydedildi.' };
 }
 
-// ====================== 10) ÜYE PANELİ ======================
+// ====================== 10) ÜYE / KATILIMCI PANELİ ======================
 function uyePanel(d) {
-  var p = uyeGerek(d.token);
+  var k = katilimciGerek(d.token);
   var calismalar = satirlar(TABS.CALISMA).map(calismaDetay)
     .sort(function (a, b) { return (b.tarih + b.baslangic).localeCompare(a.tarih + a.baslangic); });
   var yoklamalar = satirlar(TABS.YOKLAMA);
-  var mazeretler = satirlar(TABS.MAZERET).filter(function (m) { return String(m.uye_id) === String(p.id); });
+  var mazeretler = satirlar(TABS.MAZERET).filter(function (m) { return String(m.uye_id) === String(k.id); });
 
   var liste = calismalar.map(function (c) {
     var m = mazeretler.filter(function (x) { return String(x.calisma_id) === c.id; })[0];
-    var y = yoklamalar.filter(function (x) { return String(x.calisma_id) === c.id && String(x.uye_id) === String(p.id); })[0];
+    var y = yoklamalar.filter(function (x) { return String(x.calisma_id) === c.id && String(x.uye_id) === String(k.id); })[0];
     var isaretliVar = y && String(y.durum) === DURUM.VAR;
-    return {
-      id: c.id, tarih: c.tarih, baslangic: c.baslangic, bitis: c.bitis,
-      baslik: c.baslik, aciklama: c.aciklama, gecti: c.gecti,
-      durum: c.gecti ? yoklamaDurumu(c.id, p.id, yoklamalar, mazeretler) : null,
-      mazeret: m ? { gerekce: m.gerekce, durum: String(m.durum), gonderim: String(m.gonderim) } : null,
-      mazeretSonTarih: c.mazeretSonTarih,
-      mazeretVerilebilir: c.mazeretAcik && !m && !isaretliVar
-    };
+    return { id: c.id, tarih: c.tarih, baslangic: c.baslangic, bitis: c.bitis,
+             baslik: c.baslik, aciklama: c.aciklama, gecti: c.gecti,
+             durum: c.gecti ? yoklamaDurumu(c.id, k.id, yoklamalar, mazeretler) : null,
+             mazeret: m ? { id: String(m.id), gerekce: m.gerekce, durum: String(m.durum), gonderim: String(m.gonderim) } : null,
+             mazeretSon: c.mazeretSon, mazeretAcik: c.mazeretAcik,
+             mazeretVerilebilir: c.mazeretAcik && !m && !isaretliVar,
+             geriCekilebilir: !!(m && String(m.durum) === MAZERET_DURUM.BEKLIYOR && c.mazeretAcik) };
   });
 
   return {
-    takim: ayarOku('takim_adi'), ad: p.ad,
-    ist: istatistik(p.id, calismalar, yoklamalar, mazeretler),
+    takim: ayarOku('takim_adi'), ad: k.ad, rol: k.rol, rolAdi: ROL_ADI[k.rol],
+    kullanici_adi: String(k.kayit.kullanici_adi || ''), eposta: String(k.kayit.eposta || ''),
+    ist: istatistik(k.id, calismalar, yoklamalar, mazeretler),
     program: JSON.parse(ayarOku('program') || '[]'),
-    pencereSaat: Number(ayarOku('mazeret_pencere_saat') || 2),
+    takimSaatDilimi: tz(), sunucuZamani: isoUTC(simdi()),
+    tumCalismalar: liste,
     yaklasan: liste.filter(function (c) { return !c.gecti; })
       .sort(function (a, b) { return (a.tarih + a.baslangic).localeCompare(b.tarih + b.baslangic); }),
     gecmis: liste.filter(function (c) { return c.gecti; })
@@ -846,140 +1056,152 @@ function uyePanel(d) {
 }
 
 function mazeretBildir(d) {
-  var p = uyeGerek(d.token);
+  var k = katilimciGerek(d.token);
   var gerekce = String(d.gerekce || '').trim();
-  if (gerekce.length < 5) throw new Error('Lütfen mazeretini biraz daha açıklayıcı yaz (en az 5 karakter).');
+  if (gerekce.length < 5) throw new Error('Mazeretini biraz daha açıklayıcı yaz (en az 5 karakter).');
   if (gerekce.length > 1000) throw new Error('Mazeret metni çok uzun (en fazla 1000 karakter).');
 
   var c0 = satirlar(TABS.CALISMA).filter(function (x) { return String(x.id) === String(d.calismaId); })[0];
   if (!c0) throw new Error('Çalışma bulunamadı.');
   var c = calismaDetay(c0);
-  if (!c.mazeretAcik) throw new Error('Bu çalışma için mazeret bildirme süresi kapandı. Son tarih: ' + c.mazeretSonTarih);
+  if (!c.mazeretAcik) throw new Error('Bu çalışma için mazeret bildirme süresi kapandı. Son tarih: ' + c.mazeretSon);
 
-  var kilit = LockService.getScriptLock();
-  kilit.waitLock(20000);
+  var kilit = LockService.getScriptLock(); kilit.waitLock(20000);
   var mazeretId;
   try {
-    var mevcut = satirlar(TABS.MAZERET).filter(function (m) {
-      return String(m.calisma_id) === c.id && String(m.uye_id) === String(p.id);
-    })[0];
-    if (mevcut) throw new Error('Bu çalışma için zaten mazeret bildirmişsin. Durum: ' + mevcut.durum);
+    if (satirlar(TABS.MAZERET).filter(function (m) {
+      return String(m.calisma_id) === c.id && String(m.uye_id) === String(k.id);
+    })[0]) throw new Error('Bu çalışma için zaten mazeret bildirmişsin.');
     mazeretId = yeniId('m');
-    ekle(TABS.MAZERET, {
-      id: mazeretId, calisma_id: c.id, uye_id: p.id, gerekce: gerekce,
-      gonderim: zamanMetin(simdi()), durum: MAZERET_DURUM.BEKLIYOR, karar_zamani: '', karar_veren: ''
-    });
+    ekle(TABS.MAZERET, { id: mazeretId, calisma_id: c.id, uye_id: k.id, gerekce: gerekce,
+      gonderim: zamanMetin(simdi()), durum: MAZERET_DURUM.BEKLIYOR, karar_zamani: '', karar_veren: '' });
   } finally { kilit.releaseLock(); }
 
-  mazeretMailiGonder(mazeretId, p.ad, c, gerekce);
-  log(p.ad, 'mazeret_bildir', c.tarih);
+  mazeretMailiGonder(mazeretId, k.ad, c, gerekce);
+  log(k.ad, 'mazeret_bildir', c.tarih + (c.gecti ? '' : ' (ileri tarihli)'));
   return { mesaj: 'Mazeretin yetkililere iletildi. Onay bekliyor.' };
 }
 
-// ====================== 11) E-POSTA ======================
-function webAppUrl() {
-  try { return ScriptApp.getService().getUrl(); } catch (e) { return ''; }
+/** Karara bağlanmamış ve süresi geçmemiş mazeretini üye geri çekebilir. */
+function mazeretGeriCek(d) {
+  var k = katilimciGerek(d.token);
+  var m = satirlar(TABS.MAZERET).filter(function (x) {
+    return String(x.id) === String(d.mazeretId) && String(x.uye_id) === String(k.id);
+  })[0];
+  if (!m) throw new Error('Mazeret bulunamadı.');
+  if (String(m.durum) !== MAZERET_DURUM.BEKLIYOR) throw new Error('Karara bağlanmış mazeret geri çekilemez.');
+  var c0 = satirlar(TABS.CALISMA).filter(function (x) { return String(x.id) === String(m.calisma_id); })[0];
+  if (c0 && !calismaDetay(c0).mazeretAcik) throw new Error('Süresi geçmiş mazeret geri çekilemez.');
+  sil(TABS.MAZERET, m._satir);
+  log(k.ad, 'mazeret_geri_cek', '');
+  return { mesaj: 'Mazeretin geri çekildi. İstersen yeniden bildirebilirsin.' };
 }
 
-/** Mazeret maili: admin(ler) + e-postası kayıtlı yöneticilere gider. */
+function uyeSifreDegistir(d) {
+  var k = kimlik(d.token);
+  var kayit = k.kayit, tablo = k.tablo;
+  var eski = String(d.eskiSifre || ''), yeni = String(d.yeniSifre || '');
+  if (sifreHash(eski, kayit.salt) !== String(kayit.sifre_hash)) throw new Error('Mevcut şifren hatalı.');
+  var min = k.rol === ROL.UYE ? 4 : 6;
+  if (yeni.length < min) throw new Error('Yeni şifre en az ' + min + ' karakter olmalı.');
+  if (yeni === eski) throw new Error('Yeni şifre eskisiyle aynı olamaz.');
+  var salt = Utilities.getUuid();
+  guncelle(tablo, kayit._satir, { salt: salt, sifre_hash: sifreHash(yeni, salt) });
+  log(k.ad, 'sifre_degisti', '');
+  if (kayit.eposta) {
+    try {
+      MailApp.sendEmail({ to: kayit.eposta, subject: '[' + ayarOku('takim_adi') + '] Şifren değiştirildi',
+        htmlBody: '<p>Merhaba ' + kacir(k.ad) + ',</p><p>Yoklama sistemindeki şifren az önce değiştirildi.</p>' +
+          '<p style="color:#6b7280;font-size:13px">Bu işlemi sen yapmadıysan yöneticine haber ver.</p>' });
+    } catch (e) {}
+  }
+  return { mesaj: 'Şifren değiştirildi. Bir sonraki girişte yeni şifreni kullan.' };
+}
+
+// ====================== 11) E-POSTA (MAZERET) ======================
+function webAppUrl() { try { return ScriptApp.getService().getUrl(); } catch (e) { return ''; } }
+
 function bildirimAlicilari() {
-  var liste = satirlar(TABS.YETKILILER)
-    .filter(function (y) { return String(y.aktif) !== 'false' && String(y.eposta).indexOf('@') > 0; })
+  var l = satirlar(TABS.YETKILILER)
+    .filter(function (y) {
+      return String(y.aktif) !== 'false' && String(y.eposta).indexOf('@') > 0 &&
+             (String(y.rol) === ROL.ADMIN || String(y.rol) === ROL.YONETICI);
+    })
     .map(function (y) { return String(y.eposta).trim(); });
-  var tekil = [];
-  liste.forEach(function (e) { if (tekil.indexOf(e) < 0) tekil.push(e); });
-  return tekil;
+  var t = [];
+  l.forEach(function (e) { if (t.indexOf(e) < 0) t.push(e); });
+  return t;
 }
 
 function mazeretMailiGonder(mazeretId, uyeAd, c, gerekce) {
   var alicilar = bildirimAlicilari();
-  if (!alicilar.length) { log('sistem', 'mail_atlandi', 'Bildirim adresi yok'); return; }
-
+  if (!alicilar.length) { log('sistem', 'mail_atlandi', 'alıcı yok'); return; }
   var base = webAppUrl();
   var onay = base + '?action=karar&id=' + encodeURIComponent(mazeretId) + '&k=onayla&t=' + encodeURIComponent(kararTokeni(mazeretId, 'onayla'));
-  var red  = base + '?action=karar&id=' + encodeURIComponent(mazeretId) + '&k=reddet&t=' + encodeURIComponent(kararTokeni(mazeretId, 'reddet'));
+  var red = base + '?action=karar&id=' + encodeURIComponent(mazeretId) + '&k=reddet&t=' + encodeURIComponent(kararTokeni(mazeretId, 'reddet'));
 
-  var html =
-    '<div style="font-family:system-ui,Segoe UI,Arial,sans-serif;max-width:560px;margin:auto;color:#111">' +
-      '<div style="background:#0f172a;color:#fff;padding:18px 22px;border-radius:12px 12px 0 0">' +
-        '<div style="font-size:12px;opacity:.7;letter-spacing:.1em;text-transform:uppercase">' + kacir(ayarOku('takim_adi')) + '</div>' +
-        '<div style="font-size:21px;font-weight:700;margin-top:4px">Yeni mazeret bildirimi</div>' +
-      '</div>' +
-      '<div style="border:1px solid #e5e7eb;border-top:none;border-radius:0 0 12px 12px;padding:22px">' +
-        '<table style="width:100%;border-collapse:collapse;font-size:15px">' +
-          '<tr><td style="padding:6px 0;color:#6b7280;width:110px">Üye</td><td style="padding:6px 0;font-weight:600">' + kacir(uyeAd) + '</td></tr>' +
-          '<tr><td style="padding:6px 0;color:#6b7280">Çalışma</td><td style="padding:6px 0">' + kacir(c.tarih + ' · ' + c.baslangic + '-' + c.bitis) + '</td></tr>' +
-          '<tr><td style="padding:6px 0;color:#6b7280">Bildirim</td><td style="padding:6px 0">' + kacir(zamanMetin(simdi())) + '</td></tr>' +
-        '</table>' +
-        '<div style="margin:16px 0;padding:14px 16px;background:#f9fafb;border-left:3px solid #2563eb;border-radius:6px;font-size:15px;line-height:1.55">' +
-          kacir(gerekce).replace(/\n/g, '<br>') + '</div>' +
-        '<div style="margin-top:22px">' +
-          '<a href="' + onay + '" style="display:inline-block;background:#16a34a;color:#fff;text-decoration:none;padding:12px 22px;border-radius:8px;font-weight:600;margin-right:8px">Onayla</a>' +
-          '<a href="' + red + '" style="display:inline-block;background:#dc2626;color:#fff;text-decoration:none;padding:12px 22px;border-radius:8px;font-weight:600">Reddet</a>' +
-        '</div>' +
-        '<p style="color:#6b7280;font-size:13px;margin-top:20px;line-height:1.5">Onaylarsan üyenin katılımı <b>mazeretli</b> sayılır ve katılım oranını düşürmez. Reddedersen <b>yok</b> olarak işlenir.' +
-        (ayarOku('site_adresi') ? ' Karar vermeyi panelden de yapabilirsin: <a href="' + kacir(ayarOku('site_adresi')) + '">yoklama paneli</a>.' : '') +
-        '</p>' +
-      '</div></div>';
+  var html = '<div style="font-family:system-ui,Segoe UI,Arial,sans-serif;max-width:560px;margin:auto;color:#111">' +
+    '<div style="background:#0f172a;color:#fff;padding:18px 22px;border-radius:12px 12px 0 0">' +
+      '<div style="font-size:12px;opacity:.7;letter-spacing:.1em;text-transform:uppercase">' + kacir(ayarOku('takim_adi')) + '</div>' +
+      '<div style="font-size:21px;font-weight:700;margin-top:4px">Yeni mazeret bildirimi</div></div>' +
+    '<div style="border:1px solid #e5e7eb;border-top:none;border-radius:0 0 12px 12px;padding:22px">' +
+      '<table style="width:100%;border-collapse:collapse;font-size:15px">' +
+        '<tr><td style="padding:6px 0;color:#6b7280;width:110px">Üye</td><td style="padding:6px 0;font-weight:600">' + kacir(uyeAd) + '</td></tr>' +
+        '<tr><td style="padding:6px 0;color:#6b7280">Çalışma</td><td style="padding:6px 0">' + kacir(c.tarih + ' · ' + c.baslangic + '-' + c.bitis) +
+          (c.gecti ? '' : ' <span style="background:#eff4ff;color:#1d4ed8;padding:2px 8px;border-radius:99px;font-size:12px">ileri tarihli</span>') + '</td></tr>' +
+        '<tr><td style="padding:6px 0;color:#6b7280">Bildirim</td><td style="padding:6px 0">' + kacir(zamanMetin(simdi())) + '</td></tr>' +
+      '</table>' +
+      '<div style="margin:16px 0;padding:14px 16px;background:#f9fafb;border-left:3px solid #2563eb;border-radius:6px;font-size:15px;line-height:1.55">' +
+        kacir(gerekce).replace(/\n/g, '<br>') + '</div>' +
+      '<div style="margin-top:22px">' +
+        '<a href="' + onay + '" style="display:inline-block;background:#16a34a;color:#fff;text-decoration:none;padding:12px 22px;border-radius:8px;font-weight:600;margin-right:8px">Onayla</a>' +
+        '<a href="' + red + '" style="display:inline-block;background:#dc2626;color:#fff;text-decoration:none;padding:12px 22px;border-radius:8px;font-weight:600">Reddet</a></div>' +
+      '<p style="color:#6b7280;font-size:13px;margin-top:20px;line-height:1.5">Onaylarsan katılım <b>mazeretli</b> sayılır ve oranı düşürmez. Reddedersen <b>yok</b> olarak işlenir.</p>' +
+    '</div></div>';
 
   try {
-    MailApp.sendEmail({
-      to: alicilar.join(','),
-      subject: '[' + ayarOku('takim_adi') + '] Mazeret: ' + uyeAd + ' — ' + c.tarih,
-      htmlBody: html
-    });
+    MailApp.sendEmail({ to: alicilar.join(','),
+      subject: '[' + ayarOku('takim_adi') + '] Mazeret: ' + uyeAd + ' — ' + c.tarih, htmlBody: html });
   } catch (e) { log('sistem', 'mail_hata', e.message); }
 }
 
-/** Maildeki Onayla / Reddet linkleri buraya düşer. */
 function kararSayfasi(p) {
-  var sonuc, basarili = false;
+  var sonuc, ok = false;
   try {
-    if (kararTokeni(p.id, p.k) !== p.t) throw new Error('Bu bağlantı geçersiz veya değiştirilmiş.');
+    if (kararTokeni(p.id, p.k) !== p.t) throw new Error('Bu bağlantı geçersiz.');
     var m = satirlar(TABS.MAZERET).filter(function (x) { return String(x.id) === String(p.id); })[0];
     if (!m) throw new Error('Mazeret kaydı bulunamadı.');
     if (String(m.durum) !== MAZERET_DURUM.BEKLIYOR) {
-      sonuc = 'Bu mazeret daha önce <b>' +
-        (String(m.durum) === MAZERET_DURUM.ONAYLANDI ? 'onaylanmış' : 'reddedilmiş') +
-        '</b>. Yeni bir işlem yapılmadı.';
-      basarili = true;
+      sonuc = 'Bu mazeret daha önce <b>' + (String(m.durum) === MAZERET_DURUM.ONAYLANDI ? 'onaylanmış' : 'reddedilmiş') + '</b>.';
+      ok = true;
     } else {
       var r = mazeretKararUygula(p.id, p.k, 'e-posta bağlantısı');
-      sonuc = '<b>' + kacir(r.uyeAd) + '</b> adlı üyenin mazereti <b>' +
-        (p.k === 'onayla' ? 'onaylandı' : 'reddedildi') + '</b>.' +
-        (p.k === 'onayla' ? ' Katılım kaydı <b>mazeretli</b> olarak işlendi.' : ' Katılım kaydı <b>yok</b> olarak işlendi.');
-      basarili = true;
+      sonuc = '<b>' + kacir(r.uyeAd) + '</b> adlı üyenin mazereti <b>' + (p.k === 'onayla' ? 'onaylandı' : 'reddedildi') + '</b>.';
+      ok = true;
     }
-  } catch (err) {
-    sonuc = 'İşlem yapılamadı: ' + kacir(err.message || String(err));
-  }
+  } catch (err) { sonuc = 'İşlem yapılamadı: ' + kacir(err.message || String(err)); }
 
-  var renk = basarili ? '#16a34a' : '#dc2626';
   return HtmlService.createHtmlOutput(
     '<!DOCTYPE html><html lang="tr"><head><meta charset="utf-8">' +
     '<meta name="viewport" content="width=device-width,initial-scale=1"><title>Mazeret kararı</title></head>' +
     '<body style="font-family:system-ui,Segoe UI,Arial,sans-serif;background:#f3f4f6;margin:0;padding:40px 16px">' +
     '<div style="max-width:520px;margin:auto;background:#fff;border-radius:14px;padding:30px;box-shadow:0 4px 18px rgba(0,0,0,.08)">' +
-    '<div style="width:46px;height:46px;border-radius:50%;background:' + renk + ';color:#fff;text-align:center;line-height:46px;font-size:24px;font-weight:700">' +
-    (basarili ? '&#10003;' : '!') + '</div>' +
-    '<h2 style="margin:18px 0 10px;font-size:20px">' + (basarili ? 'İşlem tamamlandı' : 'Bir sorun oluştu') + '</h2>' +
+    '<div style="width:46px;height:46px;border-radius:50%;background:' + (ok ? '#16a34a' : '#dc2626') +
+      ';color:#fff;text-align:center;line-height:46px;font-size:24px;font-weight:700">' + (ok ? '&#10003;' : '!') + '</div>' +
+    '<h2 style="margin:18px 0 10px;font-size:20px">' + (ok ? 'İşlem tamamlandı' : 'Bir sorun oluştu') + '</h2>' +
     '<p style="color:#374151;line-height:1.6;font-size:15px">' + sonuc + '</p>' +
     (ayarOku('site_adresi') ? '<p style="margin-top:22px"><a href="' + kacir(ayarOku('site_adresi')) +
       '" style="display:inline-block;background:#0f172a;color:#fff;text-decoration:none;padding:11px 20px;border-radius:8px;font-weight:600">Panele git</a></p>' : '') +
     '</div></body></html>').setXFrameOptionsMode(HtmlService.XFrameOptionsMode.ALLOWALL);
 }
 
-// ====================== 12) OTOMATİK TAKVİM (opsiyonel tetikleyici) ======================
-/** Haftalık tetikleyiciye bağlanırsa önümüzdeki 8 haftanın çalışmalarını otomatik üretir. */
+// ====================== 12) OTOMATİK TAKVİM ======================
 function haftalikTakvimiDoldur() {
   var admin = satirlar(TABS.YETKILILER).filter(function (y) {
     return String(y.rol) === ROL.ADMIN && String(y.aktif) !== 'false';
   })[0];
-  if (!admin) throw new Error('Aktif admin bulunamadı.');
+  if (!admin) throw new Error('Aktif admin yok.');
   var bugun = simdi(), bitis = new Date(bugun.getTime() + 56 * 86400000);
-  return programdanUret({
-    token: tokenUret({ rol: ROL.ADMIN, id: admin.id, ad: 'Otomatik takvim' }),
-    baslangicTarih: Utilities.formatDate(bugun, tz(), 'yyyy-MM-dd'),
-    bitisTarih: Utilities.formatDate(bitis, tz(), 'yyyy-MM-dd')
-  });
+  return programdanUret({ token: tokenUret({ rol: ROL.ADMIN, id: admin.id, ad: 'Otomatik takvim' }),
+    baslangicTarih: tarihMetin(bugun), bitisTarih: tarihMetin(bitis) });
 }

@@ -16,7 +16,8 @@
       <div><span id="takimAdi">Luminous Robotik</span><small>Üye Paneli</small></div>
     </div>
     <div class="ustbar-sag">
-      <div class="kullanici"><b id="kAd">—</b><span><i class="rol-nisan rol-uye">Üye</i></span></div>
+      <div class="kullanici"><b id="kAd">—</b><span><i class="rol-nisan rol-uye" id="kRol">Üye</i></span></div>
+      <a class="btn btn-k" id="linkPanel" href="panel.html" hidden>Yönetim</a>
       <button class="btn btn-k" id="btnYenile" title="Yenile">↻ Yenile</button>
       <button class="btn btn-k" id="btnCikis">Çıkış</button>
     </div>
@@ -25,16 +26,47 @@
 
 <nav class="sekmeler">
   <div class="sekmeler-ic" id="sekmeler">
-    <button class="sekme aktif" data-b="ozet">Katılımım</button>
+    <button class="sekme aktif" data-b="takvim">Takvim</button>
+    <button class="sekme" data-b="ozet">Katılımım</button>
     <button class="sekme" data-b="mazeret">Mazeret bildir<i class="sayac" id="sayacAcik" hidden>0</i></button>
-    <button class="sekme" data-b="takvim">Takvim</button>
+    <button class="sekme" data-b="ayarlar">Ayarlar</button>
   </div>
 </nav>
 
 <main class="sayfa">
 
+  <!-- ============ TAKVİM ============ -->
+  <section class="bolum aktif" id="b-takvim">
+    <div class="baslik-satiri">
+      <div>
+        <h2>Takvim</h2>
+        <p>Aylar arasında gezinebilirsin. Renkler katılım durumunu gösterir.</p>
+      </div>
+    </div>
+
+    <div class="kart" style="padding:14px 16px;margin-bottom:16px">
+      <div style="display:flex;gap:16px;flex-wrap:wrap;font-size:13px;color:#475467;align-items:center">
+        <span style="display:flex;align-items:center;gap:7px"><i class="nokta n-var"></i>Katıldın</span>
+        <span style="display:flex;align-items:center;gap:7px"><i class="nokta n-maz"></i>Mazeretli</span>
+        <span style="display:flex;align-items:center;gap:7px"><i class="nokta n-yok"></i>Gelmedin</span>
+        <span style="display:flex;align-items:center;gap:7px"><i class="nokta" style="background:#8b5cf6"></i>Yaklaşan</span>
+      </div>
+      <div class="tz-not" id="tzNot" hidden></div>
+    </div>
+
+    <div id="takvimKap"></div>
+
+    <div class="baslik-satiri" style="margin-top:26px"><div><h2 style="font-size:17px">Yaklaşan çalışmalar</h2></div></div>
+    <div id="yaklasanListe"></div>
+
+    <div class="kart" style="margin-top:18px">
+      <h3>Haftalık program</h3>
+      <div class="program-ozet" id="programOzet"></div>
+    </div>
+  </section>
+
   <!-- ============ ÖZET ============ -->
-  <section class="bolum aktif" id="b-ozet">
+  <section class="bolum" id="b-ozet">
     <div class="baslik-satiri">
       <div><h2 id="selam">Merhaba</h2><p>Katılım durumun ve çalışma geçmişin.</p></div>
     </div>
@@ -54,16 +86,13 @@
   <!-- ============ MAZERET ============ -->
   <section class="bolum" id="b-mazeret">
     <div class="baslik-satiri">
-      <div>
-        <h2>Mazeret bildir</h2>
-        <p id="pencereBilgi">Mazeretini çalışma bitiminden en geç 2 saat sonrasına kadar bildirebilirsin.</p>
-      </div>
+      <div><h2>Mazeret bildir</h2><p id="pencereBilgi">Her çalışmanın kendi son bildirim tarihi vardır.</p></div>
     </div>
 
     <div class="uyari bilgi">
-      <b>Nasıl işliyor?</b> Mazeretin yetkililere e-posta olarak gider. <b>Onaylanırsa</b> katılım kaydın
-      <i>mazeretli</i> olur ve oranını düşürmez. <b>Reddedilirse</b> ya da süresi içinde bildirmezsen <i>yok</i> yazılır.
-      Yetkili seni zaten <i>var</i> işaretlemişse mazeret gerekmez.
+      <b>İleri tarihli mazeret bildirebilirsin.</b> Üç hafta sonraki bir çalışmaya gelemeyeceğini şimdiden biliyorsan
+      (doktor randevusu, tatil, sınav) mazeretini şimdi girebilirsin. Onaylanırsa katılım kaydın <i>mazeretli</i> olur
+      ve oranını düşürmez. Reddedilirse ya da süresi içinde bildirmezsen <i>yok</i> yazılır.
     </div>
 
     <div id="mazeretAlan"></div>
@@ -72,20 +101,31 @@
     <div id="mazeretGecmis"></div>
   </section>
 
-  <!-- ============ TAKVİM ============ -->
-  <section class="bolum" id="b-takvim">
-    <div class="baslik-satiri">
-      <div><h2>Takvim</h2><p>Haftalık program ve yaklaşan çalışmalar.</p></div>
+  <!-- ============ AYARLAR ============ -->
+  <section class="bolum" id="b-ayarlar">
+    <div class="baslik-satiri"><div><h2>Ayarlar</h2><p>Hesap bilgilerin ve şifre değiştirme.</p></div></div>
+
+    <div class="kart">
+      <h3>Şifremi değiştir</h3>
+      <p class="ipucu">Yöneticinin verdiği şifreyi kendi seçtiğin bir şifreyle değiştirebilirsin.</p>
+      <form id="formSifre">
+        <div class="form-izgara k3">
+          <label class="alan"><span>Mevcut şifren *</span><input type="password" id="sfEski" required autocomplete="current-password"></label>
+          <label class="alan"><span>Yeni şifre *</span><input type="password" id="sfYeni" required autocomplete="new-password"><div class="yardim">En az 4 karakter.</div></label>
+          <label class="alan"><span>Yeni şifre (tekrar) *</span><input type="password" id="sfYeni2" required autocomplete="new-password"></label>
+        </div>
+        <div class="satir-dugme"><button type="submit" class="btn btn-ana" id="sfBtn">Şifreyi değiştir</button></div>
+      </form>
     </div>
 
     <div class="kart">
-      <h3>Haftalık program</h3>
-      <p class="ipucu">Olağan çalışma günleri ve saatleri.</p>
-      <div class="program-ozet" id="programOzet"></div>
+      <h3>Hesap bilgilerin</h3>
+      <div id="hesapBilgi"></div>
+      <div class="uyari bilgi" style="margin:16px 0 0">
+        Adını, kullanıcı adını veya e-postanı yalnızca yöneticiler değiştirebilir.
+        Şifreni unutursan yöneticinden sıfırlamasını isteyebilirsin.
+      </div>
     </div>
-
-    <div class="baslik-satiri" style="margin-top:12px"><div><h2 style="font-size:17px">Yaklaşan çalışmalar</h2></div></div>
-    <div id="yaklasanListe"></div>
   </section>
 </main>
 

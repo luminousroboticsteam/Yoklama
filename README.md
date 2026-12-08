@@ -1,5 +1,18 @@
 # Luminous Yoklama & Mazeret Sistemi
 
+> ## ⚠️ Sürüm 2.0'a geçiş — önce bunu oku
+>
+> Zaten 1.x kurulu ise sırayla:
+> 1. GitHub'a bu paketin dosyalarını yükle (üzerine yazar).
+> 2. Apps Script'te `backend/Code.gs` içeriğini yapıştır, kaydet.
+> 3. **`guncellemeyiYap` fonksiyonunu bir kez çalıştır.** Yeni sütunları ekler,
+>    üyelere kullanıcı adı atar, çalışmalara mazeret son tarihi yazar.
+>    **Hiçbir hesap, üye veya kayıt silinmez.**
+> 4. **Dağıt → Dağıtımları yönet → kalem → Sürüm: Yeni sürüm → Dağıt.**
+>
+> Mevcut admin ve yönetici hesapların aynen kalır, yeniden atamana gerek yoktur.
+
+
 Luminous Robotik Takımı (FRC 9233) için yoklama takibi ve mazeret bildirim sistemi.
 INTO Manchester'daki Compass sistemine benzer şekilde çalışır.
 
@@ -24,19 +37,21 @@ veriler kendi Drive'ında durur ve istediğin an Sheet'i açıp elle de bakabili
 
 ## Yetki kademeleri
 
-| | Admin | Yönetici | Üye |
-|---|:---:|:---:|:---:|
-| Yönetici atama / çıkarma | ✅ | ❌ | ❌ |
-| Takım ayarları, program, mazeret süresi | ✅ | ❌ | ❌ |
-| Üye ekleme / silme / şifre verme | ✅ | ✅ | ❌ |
-| Yoklama alma (var / yok / mazeretli) | ✅ | ✅ | ❌ |
-| Çalışma ekleme, takvim üretme | ✅ | ✅ | ❌ |
-| Mazeret onaylama / reddetme | ✅ | ✅ | ❌ |
-| Kendi katılım oranını görme | ✅ | ✅ | ✅ |
-| Mazeret bildirme | – | – | ✅ |
+| | Admin | Yönetici | Kaptan | Üye |
+|---|:---:|:---:|:---:|:---:|
+| Yetkili atama / çıkarma | ✓ | — | — | — |
+| Takım ayarları, haftalık program | ✓ | — | — | — |
+| Üye ekleme / silme / şifre verme | ✓ | ✓ | — | — |
+| Yoklama alma (var / yok / mazeretli) | ✓ | ✓ | — | — |
+| Mazeret onaylama / reddetme | ✓ | ✓ | — | — |
+| Takvime çalışma ve program ekleme | ✓ | ✓ | ✓ | — |
+| Kendi katılımını görme, mazeret bildirme | — | — | opsiyonel | ✓ |
 
-**Admin**, ana e-posta adresinin sahibidir ve yöneticileri yalnızca o atar.
-Yöneticiler birbirini atayamaz veya çıkaramaz.
+Takımdaki karşılıkları: **Admin** = mentorlar, **Yönetici** = takım kaptanları,
+**Kaptan** = bölüm şefleri, **Üye** = takım üyeleri.
+
+Kaptanlar varsayılan olarak yalnızca takvim ve program atar. Admin dilerse tek tek
+"katılım takibi"ni açar; o zaman kaptan kendi katılım yüzdesini görür ve mazeret bildirebilir.
 
 ### Katılım kuralı
 
@@ -44,6 +59,37 @@ Yöneticiler birbirini atayamaz veya çıkaramaz.
 2. Mazeret **onaylandıysa** → **mazeretli** (katılım oranını düşürmez)
 3. Mazeret **reddedildiyse**, bekliyorsa veya hiç bildirilmediyse → **yok**
 4. Henüz gerçekleşmemiş çalışmalar orana katılmaz
+
+### Mazeret süresi
+
+Her çalışmanın **kendi son bildirim tarihi** vardır — "çalışmadan X saat sonra" değil,
+"şu gün şu saate kadar". Çalışma takvime eklendiği anda pencere açılır, yani üyeler
+**ileri tarihli mazeret** de bildirebilir (üç hafta sonraki doktor randevusu gibi).
+Yeni çalışma eklerken son tarih, bitişten varsayılan saat sonrası olarak önerilir;
+istediğin gibi değiştirebilirsin.
+
+### Saat dilimi
+
+Saatler **herkesin kendi tarayıcısının saat dilimine** göre gösterilir. Türkiye'deki üye
+16:30 görürken İngiltere'deki mentor aynı çalışmayı 13:30 görür — aynı an, farklı gösterim.
+Takımın saat diliminden farklı bir yerdeysen panelde küçük bir not çıkar.
+
+### Takvim
+
+Üye ve yetkili panellerinde telefon takvimi gibi **aylık ızgara** vardır: aylar arasında
+gezinir, güne tıklayınca o günün çalışmalarını görürsün. Renkler katılım durumunu gösterir
+(yeşil katıldın, sarı mazeretli, kırmızı gelmedin, mor yaklaşan).
+
+### Giriş
+
+Tek giriş alanı: **e-posta veya kullanıcı adı** + şifre. Üye eklerken kullanıcı adı
+otomatik üretilir (ör. `ahmet.yilmaz`), istersen elle de verebilirsin.
+Admin ve yönetici girişi ana ekranın sağ alt köşesindeki butondan ayrı sayfada açılır.
+
+### Bildirimler
+
+Tek tek eklenen çalışmalarda e-postası kayıtlı üyelere bildirim maili gider.
+Programdan toplu üretimde gönderilmez — Gmail'in günlük 100 alıcı sınırını zorlamamak için.
 
 ### Katılım barı
 
@@ -216,6 +262,8 @@ Her hafta elle takvim üretmek istemiyorsan:
 | Mail gelmiyor | Gmail'de *Spam* klasörüne bak. Apps Script'in günlük limiti 100 mail (fazlasıyla yeter). |
 | Kod değişikliği siteye yansımıyor | Apps Script'te **yeni sürüm** olarak yeniden dağıtman gerekir. |
 | Admin şifremi unuttum | Apps Script'te `adminSifresiniSifirla` fonksiyonundaki `YENI_SIFRE` değerini değiştirip çalıştır. |
+| Üye giriş yapamıyor | Kullanıcı adını Üyeler sekmesindeki "Giriş bilgisi" sütunundan kontrol et. |
+| Yeni sütunlar görünmüyor | `guncellemeyiYap` fonksiyonunu çalıştırmayı unutmuş olabilirsin. |
 | Üye listesi boş | Henüz üye eklenmemiştir. Yetkili girişinden ekle. |
 
 ---
@@ -247,8 +295,9 @@ Dosya silinirse site bozulmaz; yedek olarak mavi "L" işareti görünür.
 
 ```
 luminous-yoklama/
-├── index.html          Giriş ekranı (üye / yetkili)
-├── panel.html          Admin + yönetici paneli
+├── index.html          Giriş ekranı (üye ve kaptan)
+├── yonetim.html        Admin ve yönetici girişi
+├── panel.html          Yetkili paneli (role göre şekil alır)
 ├── uye.html            Üye paneli
 ├── assets/
 │   ├── config.js       ← API adresi burada (düzenlemen gereken tek dosya)
@@ -256,7 +305,7 @@ luminous-yoklama/
 │   ├── favicon.png     Tarayıcı sekmesi simgesi
 │   ├── api.js          API istemcisi, oturum, ortak yardımcılar
 │   ├── style.css       Tüm stiller
-│   ├── panel.js        Yönetim paneli mantığı
+│   ├── panel.js        Yetkili paneli mantığı
 │   └── uye.js          Üye paneli mantığı
 ├── backend/
 │   └── Code.gs         Google Apps Script arka ucu

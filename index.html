@@ -18,53 +18,34 @@
   </div>
 
   <div class="giris-kart">
-    <div class="rol-sec" role="tablist">
-      <button type="button" id="sekUye" class="aktif" data-rol="uye">Üye Girişi<small>Katılımım &amp; mazeret</small></button>
-      <button type="button" id="sekYetkili" data-rol="yetkili">Yetkili Girişi<small>Admin &amp; yönetici</small></button>
-    </div>
-
     <div id="kurulumUyari" class="uyari dikkat" hidden>
       <b>Sistem henüz bağlanmamış.</b> <code>assets/config.js</code> dosyasındaki
       <code>API_URL</code> alanına Google Apps Script adresini yapıştırman gerekiyor.
-      Adımlar <code>README.md</code> dosyasında.
     </div>
     <div id="hataKutu" class="uyari hata" hidden></div>
 
-    <!-- ÜYE GİRİŞİ -->
-    <form class="giris-form" id="formUye">
+    <form class="giris-form" id="formGiris">
       <label class="alan">
-        <span>Adın</span>
-        <select id="uyeSecim" required>
-          <option value="">Yükleniyor…</option>
-        </select>
-        <div class="yardim" id="uyeYardim">Listede adın yoksa yöneticine seni eklemesini söyle.</div>
+        <span>E-posta veya kullanıcı adı</span>
+        <input type="text" id="kullanici" autocomplete="username" placeholder="ornek@mail.com" required autofocus>
       </label>
       <label class="alan">
-        <span>Şifren</span>
-        <input type="password" id="uyeSifre" autocomplete="current-password" placeholder="Yöneticinin verdiği şifre" required>
+        <span>Şifre</span>
+        <input type="password" id="sifre" autocomplete="current-password" required>
       </label>
-      <button type="submit" class="btn btn-ana btn-tam" id="uyeBtn">Giriş yap</button>
-    </form>
-
-    <!-- YETKİLİ GİRİŞİ -->
-    <form class="giris-form" id="formYetkili" hidden>
-      <label class="alan">
-        <span>E-posta adresin</span>
-        <input type="email" id="ytEposta" autocomplete="username" placeholder="ornek@gmail.com" required>
-      </label>
-      <label class="alan">
-        <span>Şifren</span>
-        <input type="password" id="ytSifre" autocomplete="current-password" required>
-      </label>
-      <button type="submit" class="btn btn-koyu btn-tam" id="ytBtn">Yetkili olarak giriş yap</button>
-      <div class="yardim">Yönetici yetkisini yalnızca admin verebilir.</div>
+      <button type="submit" class="btn btn-ana btn-tam" id="girisBtn">Giriş yap</button>
+      <div class="yardim">Giriş bilgilerini bilmiyorsan yöneticinden isteyebilirsin.</div>
     </form>
   </div>
 
   <p class="giris-alt">
     Çalışma saatleri: <b id="programOzet">Pazartesi ve Cuma · 16.30 – 17.30</b><br>
-    Mazeretini çalışma bitiminden en geç <b>2 saat</b> sonrasına kadar bildirebilirsin.
+    Gelemeyeceğin çalışmalar için önceden de mazeret bildirebilirsin.
   </p>
+</div>
+
+<div class="yonetim-kose">
+  <a href="yonetim.html">Admin ve yönetici girişi &rarr;</a>
 </div>
 
 <div id="bildirimler"></div>
@@ -74,72 +55,25 @@
 (function(){
   'use strict';
   var el=LX.el, api=LX.api;
-  var aktifRol='uye';
 
-  // Zaten oturum varsa doğrudan panele gönder
   var o=LX.Oturum.oku();
   if(o&&o.token){ location.replace(o.rol==='uye'?'uye.html':'panel.html'); return; }
 
   if(!LX.CFG.API_URL) el('kurulumUyari').hidden=false;
   if(LX.CFG.TAKIM_ADI) el('takimAdi').textContent=LX.CFG.TAKIM_ADI;
 
-  function hata(m){ var h=el('hataKutu'); h.textContent=m; h.hidden=!m; }
+  function hata(m){ var h=el('hataKutu'); h.textContent=m||''; h.hidden=!m; }
 
-  function rolSec(rol){
-    aktifRol=rol;
-    el('sekUye').classList.toggle('aktif',rol==='uye');
-    el('sekYetkili').classList.toggle('aktif',rol==='yetkili');
-    el('formUye').hidden=rol!=='uye';
-    el('formYetkili').hidden=rol!=='yetkili';
-    hata('');
-  }
-  el('sekUye').onclick=function(){rolSec('uye');};
-  el('sekYetkili').onclick=function(){rolSec('yetkili');};
-
-  // Üye listesini yükle
-  if(LX.CFG.API_URL){
-    api('uyeListesi',{}).then(function(d){
-      if(d.takim){ el('takimAdi').textContent=d.takim; document.title='Giriş · '+d.takim; }
-      var s=el('uyeSecim');
-      if(!d.uyeler.length){
-        s.innerHTML='<option value="">Henüz üye eklenmemiş</option>';
-        el('uyeYardim').textContent='Sistemde kayıtlı üye yok. Yetkili girişinden üye ekleyebilirsin.';
-        return;
-      }
-      s.innerHTML='<option value="">— Adını seç —</option>'+d.uyeler.map(function(u){
-        return '<option value="'+LX.kacir(u.id)+'">'+LX.kacir(u.ad)+'</option>';
-      }).join('');
-    }).catch(function(e){
-      el('uyeSecim').innerHTML='<option value="">Liste yüklenemedi</option>';
-      hata(e.message);
-    });
-  }else{
-    el('uyeSecim').innerHTML='<option value="">Sistem bağlı değil</option>';
-  }
-
-  function girisTamam(d){
-    LX.Oturum.kaydet({token:d.token,rol:d.rol,ad:d.ad,takim:d.takim});
-    location.href = d.rol==='uye' ? 'uye.html' : 'panel.html';
-  }
-
-  el('formUye').onsubmit=function(ev){
+  el('formGiris').onsubmit=function(ev){
     ev.preventDefault(); hata('');
-    var id=el('uyeSecim').value, sifre=el('uyeSifre').value;
-    if(!id){ hata('Lütfen listeden adını seç.'); return; }
-    var b=el('uyeBtn'); b.disabled=true; b.textContent='Kontrol ediliyor…';
-    api('giris',{rol:'uye',uyeId:id,sifre:sifre})
-      .then(girisTamam)
-      .catch(function(e){ hata(e.message); el('uyeSifre').value=''; })
+    var b=el('girisBtn'); b.disabled=true; b.textContent='Kontrol ediliyor…';
+    api('giris',{kullanici:el('kullanici').value,sifre:el('sifre').value})
+      .then(function(d){
+        LX.Oturum.kaydet({token:d.token,rol:d.rol,rolAdi:d.rolAdi,ad:d.ad,takim:d.takim,yetkiler:d.yetkiler});
+        location.href = d.rol==='uye' ? 'uye.html' : 'panel.html';
+      })
+      .catch(function(e){ hata(e.message); el('sifre').value=''; })
       .then(function(){ b.disabled=false; b.textContent='Giriş yap'; });
-  };
-
-  el('formYetkili').onsubmit=function(ev){
-    ev.preventDefault(); hata('');
-    var b=el('ytBtn'); b.disabled=true; b.textContent='Kontrol ediliyor…';
-    api('giris',{rol:'yetkili',eposta:el('ytEposta').value,sifre:el('ytSifre').value})
-      .then(girisTamam)
-      .catch(function(e){ hata(e.message); el('ytSifre').value=''; })
-      .then(function(){ b.disabled=false; b.textContent='Yetkili olarak giriş yap'; });
   };
 })();
 </script>

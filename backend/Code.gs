@@ -1,6 +1,6 @@
 /*************************************************************
  *  LUMINOUS ROBOTİK TAKIMI — YOKLAMA & MAZERET SİSTEMİ
- *  Google Apps Script arka ucu (backend)  —  sürüm 2.0
+ *  Google Apps Script arka ucu (backend)  —  sürüm 2.1
  *
  *  YETKİ KADEMELERİ
  *   • ADMIN    (mentor)         : Her şeyi yapar. Yetkilileri sadece admin atar.
@@ -109,13 +109,76 @@ function basliklariYaz(ss) {
 }
 
 /**
- * 1.x -> 2.0 geçişi. Veri SİLMEZ, sadece eksik sütunları ekler ve doldurur.
- * Kodu güncelledikten sonra bir kez çalıştır.
+ * 1.x tablolarında yeni sütunlar ortaya eklendiği için mevcut veriler
+ * bir sütun sola kaymış olur. Bu fonksiyon boş sütun açarak verileri
+ * doğru yere kaydırır. Veri SİLMEZ, sadece hizalar.
+ */
+function sutunlariDuzelt() {
+  var ss = ss_(), rapor = [];
+
+  /** Sekmedeki ilk 60 satırın belirtilen sütununu dizi olarak verir. */
+  function sutun(sh, no) {
+    var son = Math.min(sh.getLastRow(), 61);
+    if (son < 2 || no > sh.getMaxColumns()) return [];
+    return sh.getRange(2, no, son - 1, 1).getValues().map(function (r) { return r[0]; });
+  }
+  function dolu(x) { return x !== '' && x !== null && x !== undefined; }
+  function hashGibi(x) { return /^[0-9a-f]{64}$/i.test(String(x)); }
+  function tarihGibi(x) {
+    if (Object.prototype.toString.call(x) === '[object Date]') return true;
+    return /^\d{4}-\d{2}-\d{2}/.test(String(x));
+  }
+  function herhangi(dizi, test) {
+    for (var i = 0; i < dizi.length; i++) { if (dolu(dizi[i]) && test(dizi[i])) return true; }
+    return false;
+  }
+
+  // --- Uyeler: kullanici_adi 5. sütun. Orada şifre özeti varsa veri kaymış. ---
+  var u = ss.getSheetByName(TABS.UYELER);
+  if (u && u.getLastRow() > 1 && herhangi(sutun(u, 5), hashGibi)) {
+    u.insertColumnBefore(5);
+    rapor.push('Uyeler: kullanici_adi sütunu açıldı, veriler kaydırıldı');
+  }
+
+  // --- Yetkililer: kullanici_adi 5., uye_takibi 10. sütun ---
+  var y = ss.getSheetByName(TABS.YETKILILER);
+  if (y && y.getLastRow() > 1) {
+    if (herhangi(sutun(y, 5), hashGibi)) {
+      y.insertColumnBefore(5);
+      rapor.push('Yetkililer: kullanici_adi sütunu açıldı');
+    }
+    // uye_takibi yalnızca true/false olabilir; tarih görüyorsak orası aslında olusturma
+    if (herhangi(sutun(y, 10), tarihGibi)) {
+      y.insertColumnBefore(10);
+      rapor.push('Yetkililer: uye_takibi sütunu açıldı');
+    }
+  }
+
+  // --- Calismalar: mazeret_son 7. sütun. 8. sütun boşsa veri kaymış. ---
+  var c = ss.getSheetByName(TABS.CALISMA);
+  if (c && c.getLastRow() > 1) {
+    var c7 = sutun(c, 7), c8 = sutun(c, 8);
+    var c8Bos = true;
+    for (var i = 0; i < c8.length; i++) { if (dolu(c8[i])) { c8Bos = false; break; } }
+    if (c8Bos && herhangi(c7, tarihGibi)) {
+      c.insertColumnBefore(7);
+      rapor.push('Calismalar: mazeret_son sütunu açıldı');
+    }
+  }
+
+  basliklariYaz(ss);
+  if (!rapor.length) rapor.push('Sütun yapısı zaten doğruydu, kaydırma gerekmedi');
+  return rapor;
+}
+
+/**
+ * 1.x -> 2.x geçişi. Veri SİLMEZ: eksik sütunları açar, verileri hizalar,
+ * sonra yeni alanları doldurur. Birden fazla kez çalıştırmak zararsızdır.
  */
 function guncellemeyiYap() {
   var ss = ss_();
   basliklariYaz(ss);
-  var rapor = [];
+  var rapor = sutunlariDuzelt();
 
   // Yetkililer: kullanici_adi + uye_takibi
   var kullanilan = {};
@@ -167,7 +230,9 @@ function guncellemeyiYap() {
   ss.setSpreadsheetTimeZone(SETUP.SAAT_DILIMI);
 
   var m = 'GÜNCELLEME TAMAM!\n\n' + rapor.join('\n') +
-    '\n\nHiçbir hesap veya kayıt silinmedi.\nKullanıcı adlarını Üyeler sekmesinden görebilirsin.';
+    '\n\nHiçbir hesap veya kayıt silinmedi.' +
+    '\nKullanıcı adlarını Üyeler sekmesinden görebilirsin.' +
+    '\n\nSıradaki adım: Dağıt > Dağıtımları yönet > kalem > Sürüm: Yeni sürüm > Dağıt';
   Logger.log(m);
   return m;
 }
@@ -364,7 +429,7 @@ function doGet(e) {
   var p = (e && e.parameter) || {};
   if (p.action === 'karar') return kararSayfasi(p);
   if (p.action === 'ping') {
-    return ContentService.createTextOutput(JSON.stringify({ ok: true, veri: { takim: ayarOku('takim_adi'), surum: '2.0' } }))
+    return ContentService.createTextOutput(JSON.stringify({ ok: true, veri: { takim: ayarOku('takim_adi'), surum: '2.1' } }))
       .setMimeType(ContentService.MimeType.JSON);
   }
   return HtmlService.createHtmlOutput(

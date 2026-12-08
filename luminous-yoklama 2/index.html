@@ -1,0 +1,81 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Giriş · Luminous Yoklama Sistemi</title>
+<meta name="description" content="Luminous Robotik Takımı yoklama ve mazeret bildirim sistemi">
+<link rel="icon" href="assets/favicon.png">
+<link rel="stylesheet" href="assets/style.css">
+</head>
+<body class="giris-govde">
+
+<div class="giris-kutu">
+  <div class="giris-logo">
+    <div class="halka"><img src="assets/logo.png" alt="Luminous logo" onerror="var p=this.parentNode;p.classList.add('yedek');this.remove()"></div>
+    <h1 id="takimAdi">Luminous Robotik Takımı</h1>
+    <p>Yoklama &amp; Mazeret Sistemi</p>
+  </div>
+
+  <div class="giris-kart">
+    <div id="kurulumUyari" class="uyari dikkat" hidden>
+      <b>Sistem henüz bağlanmamış.</b> <code>assets/config.js</code> dosyasındaki
+      <code>API_URL</code> alanına Google Apps Script adresini yapıştırman gerekiyor.
+    </div>
+    <div id="hataKutu" class="uyari hata" hidden></div>
+
+    <form class="giris-form" id="formGiris">
+      <label class="alan">
+        <span>E-posta veya kullanıcı adı</span>
+        <input type="text" id="kullanici" autocomplete="username" placeholder="ornek@mail.com" required autofocus>
+      </label>
+      <label class="alan">
+        <span>Şifre</span>
+        <input type="password" id="sifre" autocomplete="current-password" required>
+      </label>
+      <button type="submit" class="btn btn-ana btn-tam" id="girisBtn">Giriş yap</button>
+      <div class="yardim">Giriş bilgilerini bilmiyorsan yöneticinden isteyebilirsin.</div>
+    </form>
+  </div>
+
+  <p class="giris-alt">
+    Çalışma saatleri: <b id="programOzet">Pazartesi ve Cuma · 16.30 – 17.30</b><br>
+    Gelemeyeceğin çalışmalar için önceden de mazeret bildirebilirsin.
+  </p>
+</div>
+
+<div class="yonetim-kose">
+  <a href="yonetim.html">Admin ve yönetici girişi &rarr;</a>
+</div>
+
+<div id="bildirimler"></div>
+<script src="assets/config.js"></script>
+<script src="assets/api.js"></script>
+<script>
+(function(){
+  'use strict';
+  var el=LX.el, api=LX.api;
+
+  var o=LX.Oturum.oku();
+  if(o&&o.token){ location.replace(o.rol==='uye'?'uye.html':'panel.html'); return; }
+
+  if(!LX.CFG.API_URL) el('kurulumUyari').hidden=false;
+  if(LX.CFG.TAKIM_ADI) el('takimAdi').textContent=LX.CFG.TAKIM_ADI;
+
+  function hata(m){ var h=el('hataKutu'); h.textContent=m||''; h.hidden=!m; }
+
+  el('formGiris').onsubmit=function(ev){
+    ev.preventDefault(); hata('');
+    var b=el('girisBtn'); b.disabled=true; b.textContent='Kontrol ediliyor…';
+    api('giris',{kullanici:el('kullanici').value,sifre:el('sifre').value})
+      .then(function(d){
+        LX.Oturum.kaydet({token:d.token,rol:d.rol,rolAdi:d.rolAdi,ad:d.ad,takim:d.takim,yetkiler:d.yetkiler});
+        location.href = d.rol==='uye' ? 'uye.html' : 'panel.html';
+      })
+      .catch(function(e){ hata(e.message); el('sifre').value=''; })
+      .then(function(){ b.disabled=false; b.textContent='Giriş yap'; });
+  };
+})();
+</script>
+</body>
+</html>

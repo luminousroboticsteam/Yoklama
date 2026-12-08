@@ -1,0 +1,281 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Yönetim Paneli · Luminous Yoklama</title>
+<link rel="icon" href="assets/favicon.png">
+<link rel="stylesheet" href="assets/style.css">
+</head>
+<body>
+
+<header class="ustbar">
+  <div class="ustbar-ic">
+    <div class="marka">
+      <div class="marka-ikon"><img src="assets/logo.png" alt="Luminous logo" onerror="var p=this.parentNode;p.classList.add('yedek');this.remove()"></div>
+      <div><span id="takimAdi">Luminous Robotik</span><small id="panelAdi">Yönetim Paneli</small></div>
+    </div>
+    <div class="ustbar-sag">
+      <div class="kullanici"><b id="kAd">—</b><span><i class="rol-nisan" id="kRol">—</i></span></div>
+      <button class="btn btn-k" id="btnYenile" title="Verileri yenile">↻ Yenile</button>
+      <button class="btn btn-k" id="btnCikis">Çıkış</button>
+    </div>
+  </div>
+</header>
+
+<nav class="sekmeler">
+  <div class="sekmeler-ic" id="sekmeler">
+    <button class="sekme aktif" data-b="takvim">Takvim</button>
+    <button class="sekme" data-b="yoklama" data-yetki="yoklamaAlabilir" hidden>Yoklama</button>
+    <button class="sekme" data-b="mazeret" data-yetki="mazeretKararVerebilir" hidden>Mazeretler<i class="sayac" id="sayacMazeret" hidden>0</i></button>
+    <button class="sekme" data-b="uyeler" data-yetki="uyeYonetebilir" hidden>Üyeler</button>
+    <button class="sekme" data-b="yetkililer" data-yetki="yetkiliAtayabilir" hidden>Yetkililer</button>
+    <button class="sekme" data-b="ayarlar">Ayarlar</button>
+    <a class="sekme" id="linkKatilimim" href="uye.html" hidden>Katılımım</a>
+  </div>
+</nav>
+
+<main class="sayfa">
+
+  <!-- ============ TAKVİM ============ -->
+  <section class="bolum aktif" id="b-takvim">
+    <div class="baslik-satiri">
+      <div>
+        <h2>Takvim</h2>
+        <p>Aya tıklayarak gezebilir, güne tıklayarak o günün çalışmalarını görebilirsin.</p>
+      </div>
+    </div>
+
+    <div id="takvimKap" style="margin-bottom:22px"></div>
+
+    <div class="izgara izgara-2">
+      <div class="kart">
+        <h3>Tek çalışma ekle</h3>
+        <p class="ipucu">Eklenince e-postası kayıtlı üyelere bildirim gider.</p>
+        <form id="formCalismaEkle">
+          <div class="form-izgara k2">
+            <label class="alan"><span>Tarih *</span><input type="date" id="ceTarih" required></label>
+            <label class="alan"><span>Başlık</span><input type="text" id="ceBaslik" placeholder="Takım Çalışması"></label>
+            <label class="alan"><span>Başlangıç *</span><input type="time" id="ceBas" value="16:30" required></label>
+            <label class="alan"><span>Bitiş *</span><input type="time" id="ceBit" value="17:30" required></label>
+          </div>
+          <div class="form-izgara" style="margin-top:14px">
+            <label class="alan"><span>Açıklama</span><input type="text" id="ceAciklama" placeholder="Şasi montajı, mekanik ekip"></label>
+            <label class="alan">
+              <span>Mazeret bildirimi şu ana kadar açık *</span>
+              <input type="datetime-local" id="ceMazeretSon" required>
+              <div class="yardim">Üyeler bu an gelene kadar mazeret bildirebilir. Çalışma takvime eklendiği anda pencere açılır, yani ileri tarihli mazeret de girilebilir.</div>
+            </label>
+          </div>
+          <div class="satir-dugme">
+            <button type="submit" class="btn btn-ana" id="ceBtn">Çalışmayı ekle</button>
+            <label style="display:flex;align-items:center;gap:7px;font-size:13px;color:var(--soluk)">
+              <input type="checkbox" id="ceBildirim" checked style="width:auto"> Üyelere bildirim maili gönder
+            </label>
+          </div>
+        </form>
+      </div>
+
+      <div class="kart">
+        <h3>Programdan toplu üret</h3>
+        <p class="ipucu">Haftalık programa göre seçtiğin aralıktaki tüm çalışmaları oluşturur. Var olanlar tekrarlanmaz, bildirim maili gönderilmez.</p>
+        <div class="program-ozet" id="programOzetKutu"></div>
+        <form id="formUret" style="margin-top:16px">
+          <div class="form-izgara k2">
+            <label class="alan"><span>Başlangıç tarihi</span><input type="date" id="urBas" required></label>
+            <label class="alan"><span>Bitiş tarihi</span><input type="date" id="urBit" required></label>
+          </div>
+          <div class="satir-dugme">
+            <button type="submit" class="btn btn-koyu" id="urBtn">Takvimi oluştur</button>
+            <button type="button" class="btn btn-k" data-hizli="90">3 ay</button>
+            <button type="button" class="btn btn-k" data-hizli="180">6 ay</button>
+            <button type="button" class="btn btn-k" data-hizli="365">1 yıl</button>
+          </div>
+        </form>
+      </div>
+    </div>
+
+    <div class="baslik-satiri" style="margin-top:12px"><div><h2 style="font-size:17px">Kayıtlı çalışmalar</h2></div></div>
+    <div id="calismaListe"></div>
+  </section>
+
+  <!-- ============ YOKLAMA ============ -->
+  <section class="bolum" id="b-yoklama">
+    <div class="baslik-satiri">
+      <div><h2>Yoklama al</h2><p>Her tıklama anında kaydedilir, ayrıca kaydet demene gerek yok.</p></div>
+    </div>
+
+    <div class="kart">
+      <div class="form-izgara k2">
+        <label class="alan"><span>Çalışma seç</span><select id="yoklamaCalisma"></select></label>
+        <div id="calismaBilgi"></div>
+      </div>
+    </div>
+
+    <div id="yoklamaOzet" class="ist-izgara"></div>
+
+    <div class="yoklama-arac" id="yoklamaArac" hidden>
+      <input type="text" id="araUye" placeholder="Üye ara…" autocomplete="off">
+      <span class="ayirici"></span>
+      <button class="btn btn-k btn-basari" data-toplu="var">İşaretsizleri "var" yap</button>
+      <button class="btn btn-k btn-tehlike" data-toplu="yok">İşaretsizleri "yok" yap</button>
+      <label style="display:flex;align-items:center;gap:6px;font-size:12.5px;color:var(--soluk)">
+        <input type="checkbox" id="sadeceIsaretsiz" style="width:auto"> Sadece işaretsizleri göster
+      </label>
+      <div class="yoklama-ilerleme" id="yoklamaIlerleme"></div>
+    </div>
+
+    <div id="yoklamaTablo"></div>
+  </section>
+
+  <!-- ============ MAZERETLER ============ -->
+  <section class="bolum" id="b-mazeret">
+    <div class="baslik-satiri">
+      <div><h2>Mazeret onayları</h2><p>Onay → <b>mazeretli</b> (oranı düşürmez). Red → <b>yok</b>.</p></div>
+    </div>
+    <div id="bekleyenListe"></div>
+    <div class="baslik-satiri" style="margin-top:28px"><div><h2 style="font-size:17px">Karara bağlananlar</h2></div></div>
+    <div id="gecmisListe"></div>
+  </section>
+
+  <!-- ============ ÜYELER ============ -->
+  <section class="bolum" id="b-uyeler">
+    <div class="baslik-satiri">
+      <div><h2>Üyeler</h2><p>Üye eklerken kullanıcı adı otomatik üretilir; üye bu adla veya e-postasıyla giriş yapar.</p></div>
+    </div>
+
+    <div class="kart">
+      <h3>Yeni üye ekle</h3>
+      <form id="formUyeEkle">
+        <div class="form-izgara k3">
+          <label class="alan"><span>Ad *</span><input type="text" id="ueAd" required placeholder="Ahmet"></label>
+          <label class="alan"><span>Soyad *</span><input type="text" id="ueSoyad" required placeholder="Yılmaz"></label>
+          <label class="alan"><span>Şifre * (en az 4 karakter)</span><input type="text" id="ueSifre" required placeholder="ahmet2026"></label>
+        </div>
+        <div class="form-izgara k2" style="margin-top:14px">
+          <label class="alan">
+            <span>E-posta (isteğe bağlı)</span>
+            <input type="email" id="ueEposta" placeholder="ahmet@ornek.com">
+            <div class="yardim">Girersen mazeret sonucu ve yeni çalışma bildirimleri buraya gider.</div>
+          </label>
+          <label class="alan">
+            <span>Kullanıcı adı (isteğe bağlı)</span>
+            <input type="text" id="ueKullanici" placeholder="ahmet.yilmaz">
+            <div class="yardim">Boş bırakırsan isimden otomatik üretilir.</div>
+          </label>
+        </div>
+        <div class="satir-dugme"><button type="submit" class="btn btn-ana" id="ueBtn">Üyeyi ekle</button></div>
+      </form>
+    </div>
+
+    <div id="uyeTablo"></div>
+  </section>
+
+  <!-- ============ YETKİLİLER ============ -->
+  <section class="bolum" id="b-yetkililer">
+    <div class="baslik-satiri">
+      <div><h2>Yetkililer</h2><p>Yetkilileri yalnızca admin atar veya çıkarır.</p></div>
+    </div>
+
+    <div class="kart">
+      <h3>Yeni yetkili ata</h3>
+      <form id="formYetkiliEkle">
+        <div class="form-izgara k2">
+          <label class="alan"><span>Ad *</span><input type="text" id="yeAd" required></label>
+          <label class="alan"><span>Soyad *</span><input type="text" id="yeSoyad" required></label>
+          <label class="alan"><span>E-posta *</span><input type="email" id="yeEposta" required placeholder="ornek@gmail.com"></label>
+          <label class="alan"><span>Şifre * (en az 6 karakter)</span><input type="text" id="yeSifre" required></label>
+          <label class="alan">
+            <span>Görev *</span>
+            <select id="yeRol">
+              <option value="yonetici">Yönetici</option>
+              <option value="kaptan">Kaptan</option>
+              <option value="admin">Admin</option>
+            </select>
+          </label>
+          <label class="alan" id="yeTakipAlan" hidden>
+            <span>Katılım takibi</span>
+            <label style="display:flex;align-items:center;gap:8px;font-size:14px;padding-top:9px">
+              <input type="checkbox" id="yeTakip" style="width:auto">
+              Kendi katılımını görsün ve mazeret bildirebilsin
+            </label>
+          </label>
+        </div>
+        <div class="satir-dugme"><button type="submit" class="btn btn-ana" id="yeBtn">Yetkiliyi ata</button></div>
+      </form>
+    </div>
+
+    <div id="yetkiliTablo"></div>
+  </section>
+
+  <!-- ============ AYARLAR ============ -->
+  <section class="bolum" id="b-ayarlar">
+    <div class="baslik-satiri"><div><h2>Ayarlar</h2><p id="ayarAlt">Hesabın ve takım ayarları.</p></div></div>
+
+    <div class="kart">
+      <h3>Şifremi değiştir</h3>
+      <form id="formSifre">
+        <div class="form-izgara k3">
+          <label class="alan"><span>Mevcut şifre *</span><input type="password" id="sfEski" required autocomplete="current-password"></label>
+          <label class="alan"><span>Yeni şifre *</span><input type="password" id="sfYeni" required autocomplete="new-password"></label>
+          <label class="alan"><span>Yeni şifre (tekrar) *</span><input type="password" id="sfYeni2" required autocomplete="new-password"></label>
+        </div>
+        <div class="satir-dugme"><button type="submit" class="btn btn-ana" id="sfBtn">Şifreyi değiştir</button></div>
+      </form>
+    </div>
+
+    <div class="kart">
+      <h3>Hesap bilgilerin</h3>
+      <div id="hesapBilgi"></div>
+    </div>
+
+    <div class="kart" id="kartTakimAyar" hidden>
+      <h3>Takım ayarları <span class="nisan rol-admin" style="vertical-align:2px">sadece admin</span></h3>
+      <form id="formAyar">
+        <div class="form-izgara k2">
+          <label class="alan"><span>Takım adı</span><input type="text" id="ayTakim"></label>
+          <label class="alan">
+            <span>Varsayılan mazeret süresi (saat)</span>
+            <input type="number" id="ayPencere" min="0" max="8760" step="1">
+            <div class="yardim">Yeni çalışma eklerken mazeret son tarihi bu kadar saat sonrasına önerilir. Her çalışmada ayrıca değiştirilebilir.</div>
+          </label>
+        </div>
+        <div class="form-izgara" style="margin-top:14px">
+          <label class="alan"><span>Site adresi</span><input type="text" id="aySite" placeholder="https://..."></label>
+        </div>
+        <h4 style="margin-top:22px;font-size:14px">Haftalık program</h4>
+        <p class="yardim" style="margin-bottom:12px">Toplu takvim üretimi bu programı kullanır.</p>
+        <div id="programSatirlar"></div>
+        <button type="button" class="btn btn-k" id="btnProgramEkle">+ Gün ekle</button>
+        <div class="satir-dugme" style="margin-top:20px"><button type="submit" class="btn btn-ana" id="ayBtn">Ayarları kaydet</button></div>
+      </form>
+    </div>
+
+    <div class="kart">
+      <h3>Görevler ve yetkiler</h3>
+      <div class="tablo-sar">
+        <table>
+          <thead><tr><th>İşlem</th><th class="ortala">Admin</th><th class="ortala">Yönetici</th><th class="ortala">Kaptan</th><th class="ortala">Üye</th></tr></thead>
+          <tbody>
+            <tr><td>Yetkili atama</td><td class="ortala">✓</td><td class="ortala">—</td><td class="ortala">—</td><td class="ortala">—</td></tr>
+            <tr><td>Takım ayarları</td><td class="ortala">✓</td><td class="ortala">—</td><td class="ortala">—</td><td class="ortala">—</td></tr>
+            <tr><td>Üye yönetimi</td><td class="ortala">✓</td><td class="ortala">✓</td><td class="ortala">—</td><td class="ortala">—</td></tr>
+            <tr><td>Yoklama alma</td><td class="ortala">✓</td><td class="ortala">✓</td><td class="ortala">—</td><td class="ortala">—</td></tr>
+            <tr><td>Mazeret kararı</td><td class="ortala">✓</td><td class="ortala">✓</td><td class="ortala">—</td><td class="ortala">—</td></tr>
+            <tr><td>Takvim ve program</td><td class="ortala">✓</td><td class="ortala">✓</td><td class="ortala">✓</td><td class="ortala">—</td></tr>
+            <tr><td>Kendi katılımı, mazeret</td><td class="ortala">—</td><td class="ortala">—</td><td class="ortala">opsiyonel</td><td class="ortala">✓</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </section>
+</main>
+
+<div id="yukleniyor" hidden><div class="ic"><div class="cark"></div><span>Yükleniyor…</span></div></div>
+<div id="bildirimler"></div>
+
+<script src="assets/config.js"></script>
+<script src="assets/api.js"></script>
+<script src="assets/panel.js"></script>
+</body>
+</html>

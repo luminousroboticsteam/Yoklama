@@ -1,6 +1,6 @@
 /*************************************************************
  *  LUMINOUS ROBOTİK TAKIMI — YOKLAMA & MAZERET SİSTEMİ
- *  Google Apps Script arka ucu (backend)  —  sürüm 2.1
+ *  Google Apps Script arka ucu (backend)  —  sürüm 2.5
  *
  *  YETKİ KADEMELERİ
  *   • ADMIN    (mentor)         : Her şeyi yapar. Yetkilileri sadece admin atar.
@@ -27,6 +27,19 @@ var SETUP = {
   SITE_ADRESI:   'https://luminousroboticsteam.github.io/Yoklama/'
 };
 
+/**
+ * Çalışma üretilmeyecek tarih aralıkları (MEB 2026-2027 çalışma takvimi
+ * + 2027 resmi tatilleri). Ayarlar sekmesinden düzenlenebilir.
+ */
+var VARSAYILAN_TATILLER = [
+  { bas: '2027-01-01', bit: '2027-01-01', ad: 'Yılbaşı' },
+  { bas: '2027-01-25', bit: '2027-02-05', ad: 'Yarıyıl tatili' },
+  { bas: '2027-03-08', bit: '2027-03-12', ad: '2. dönem ara tatili (Ramazan Bayramı)' },
+  { bas: '2027-04-23', bit: '2027-04-23', ad: 'Ulusal Egemenlik ve Çocuk Bayramı' },
+  { bas: '2027-05-15', bit: '2027-05-19', ad: 'Kurban Bayramı' },
+  { bas: '2027-06-26', bit: '2027-09-12', ad: 'Yaz tatili (okul kapalı)' }
+];
+
 var VARSAYILAN_PROGRAM = [
   { gun: 1, baslangic: '16:30', bitis: '17:30', baslik: 'Takım Çalışması' },
   { gun: 5, baslangic: '16:30', bitis: '17:30', baslik: 'Takım Çalışması' }
@@ -35,14 +48,16 @@ var VARSAYILAN_PROGRAM = [
 // ====================== 2) SABİTLER ======================
 var TABS = {
   AYARLAR: 'Ayarlar', YETKILILER: 'Yetkililer', UYELER: 'Uyeler',
-  CALISMA: 'Calismalar', YOKLAMA: 'Yoklama', MAZERET: 'Mazeretler', LOG: 'Log'
+  CALISMA: 'Calismalar', SEZON: 'SezonTakvimi',
+  YOKLAMA: 'Yoklama', MAZERET: 'Mazeretler', LOG: 'Log'
 };
 
 var HEADERS = {
   Ayarlar:    ['anahtar', 'deger'],
-  Yetkililer: ['id', 'ad', 'soyad', 'eposta', 'kullanici_adi', 'sifre_hash', 'salt', 'rol', 'aktif', 'uye_takibi', 'olusturma', 'ekleyen'],
+  Yetkililer: ['id', 'ad', 'soyad', 'eposta', 'kullanici_adi', 'sifre_hash', 'salt', 'rol', 'aktif', 'uye_takibi', 'olusturma', 'ekleyen', 'etkinlik_yetkisi', 'mazeret_yetkisi'],
   Uyeler:     ['id', 'ad', 'soyad', 'eposta', 'kullanici_adi', 'sifre_hash', 'salt', 'aktif', 'olusturma', 'ekleyen'],
   Calismalar: ['id', 'tarih', 'baslangic', 'bitis', 'baslik', 'aciklama', 'mazeret_son', 'olusturma', 'olusturan'],
+  SezonTakvimi:['id', 'baslik', 'kategori', 'baslangic', 'bitis', 'saat', 'aciklama', 'kilometre', 'olusturma', 'olusturan'],
   Yoklama:    ['id', 'calisma_id', 'uye_id', 'durum', 'isaretleyen', 'guncelleme'],
   Mazeretler: ['id', 'calisma_id', 'uye_id', 'gerekce', 'gonderim', 'durum', 'karar_zamani', 'karar_veren'],
   Log:        ['zaman', 'aktor', 'islem', 'detay']
@@ -51,6 +66,20 @@ var HEADERS = {
 var ROL = { ADMIN: 'admin', YONETICI: 'yonetici', KAPTAN: 'kaptan', UYE: 'uye' };
 var ROL_ADI = { admin: 'Admin', yonetici: 'Yönetici', kaptan: 'Kaptan', uye: 'Üye' };
 var YETKILI_ROLLER = [ROL.ADMIN, ROL.YONETICI, ROL.KAPTAN];
+
+/**
+ * Sezon takvimi kategorileri — her biri ayrı bir takvim gibi davranır.
+ * yoklama:true olan kategoride kayıt çalışmaya çevrilip yoklama açılabilir.
+ */
+var KATEGORI = {
+  frc:      { ad: 'FRC',      yoklama: false },
+  vex:      { ad: 'VEX',      yoklama: false },
+  hibe:     { ad: 'Hibe',     yoklama: false },
+  odul:     { ad: 'Ödül',     yoklama: false },
+  etkinlik: { ad: 'Etkinlik', yoklama: true  }
+};
+function kategoriAdi(k) { return (KATEGORI[k] || {}).ad || 'Etkinlik'; }
+function kategoriVar(k) { return !!KATEGORI[k]; }
 
 var DURUM = { VAR: 'var', YOK: 'yok', MAZERETLI: 'mazeretli', BOS: 'bos' };
 var MAZERET_DURUM = { BEKLIYOR: 'bekliyor', ONAYLANDI: 'onaylandi', REDDEDILDI: 'reddedildi' };
@@ -80,6 +109,7 @@ function kurulumuYap() {
   if (!ayarOku('mazeret_pencere_saat')) ayarYaz('mazeret_pencere_saat', String(SETUP.MAZERET_PENCERE_SAAT));
   ayarYaz('site_adresi', SETUP.SITE_ADRESI);
   if (!ayarOku('program')) ayarYaz('program', JSON.stringify(VARSAYILAN_PROGRAM));
+  if (!ayarOku('tatiller')) ayarYaz('tatiller', JSON.stringify(VARSAYILAN_TATILLER));
 
   if (!satirlar(TABS.YETKILILER).filter(function (y) { return String(y.rol) === ROL.ADMIN; }).length) {
     var salt = Utilities.getUuid();
@@ -197,6 +227,8 @@ function guncellemeyiYap() {
       kullanilan[d.kullanici_adi.toLowerCase()] = true;
     }
     if (String(y.uye_takibi) === '') d.uye_takibi = 'false';
+    if (String(y.etkinlik_yetkisi) === '') d.etkinlik_yetkisi = 'false';
+    if (String(y.mazeret_yetkisi) === '') d.mazeret_yetkisi = 'false';
     if (String(y.aktif) === '') d.aktif = 'true';
     if (Object.keys(d).length) { guncelle(TABS.YETKILILER, y._satir, d); sayac++; }
   });
@@ -224,6 +256,33 @@ function guncellemeyiYap() {
     sayac++;
   });
   rapor.push(sayac + ' çalışmaya mazeret son tarihi eklendi');
+
+  // Tatil listesi (MEB takvimi) — yoksa varsayılanı yaz
+  if (!ayarOku('tatiller')) {
+    ayarYaz('tatiller', JSON.stringify(VARSAYILAN_TATILLER));
+    rapor.push(VARSAYILAN_TATILLER.length + ' tatil aralığı eklendi (MEB 2026-2027 + resmi tatiller)');
+  } else {
+    rapor.push('Tatil listesi zaten tanımlı, değiştirilmedi');
+  }
+
+  // Tatile denk gelen ileri tarihli çalışmaları temizle
+  var tz2 = tatildekiCalismalariTemizle();
+  rapor.push(tz2.silinen + ' çalışma tatile denk geldiği için silindi' +
+    (tz2.korunan ? ' (' + tz2.korunan + ' tanesi yoklama/mazeret kaydı olduğu için korundu)' : ''));
+
+  // Haftalık program: ileriye dönük çalışma yoksa 1 yıllık üret
+  var bugunStr = Utilities.formatDate(simdi(), SETUP.SAAT_DILIMI, 'yyyy-MM-dd');
+  var ileride = satirlar(TABS.CALISMA).filter(function (c) {
+    return gunduzTarih(c.tarih) > bugunStr;
+  }).length;
+  if (!ileride) {
+    var bitisD = new Date(simdi().getTime() + 364 * 86400000);
+    var uretilen = programUret(bugunStr, Utilities.formatDate(bitisD, SETUP.SAAT_DILIMI, 'yyyy-MM-dd'),
+      'Haftalık program');
+    rapor.push(uretilen + ' haftalık çalışma takvime eklendi (Pazartesi + Cuma 16:30–17:30, 1 yıl)');
+  } else {
+    rapor.push('Takvimde zaten ' + ileride + ' ileri tarihli çalışma var, yenisi üretilmedi');
+  }
 
   ayarYaz('site_adresi', SETUP.SITE_ADRESI);
   ayarYaz('saat_dilimi', SETUP.SAAT_DILIMI);
@@ -389,8 +448,9 @@ function yetkiler(rol, kayit) {
     ayarDegistirebilir: admin,
     uyeYonetebilir: admin || yonetici,
     yoklamaAlabilir: admin || yonetici,
-    mazeretKararVerebilir: admin || yonetici,
+    mazeretKararVerebilir: admin || yonetici || (kaptan && String(kayit && kayit.mazeret_yetkisi) === 'true'),
     takvimYonetebilir: admin || yonetici || kaptan,
+    etkinlikYonetebilir: admin || yonetici || (kaptan && String(kayit && kayit.etkinlik_yetkisi) === 'true'),
     kendiKatilimi: rol === ROL.UYE || (kaptan && String(kayit && kayit.uye_takibi) === 'true')
   };
 }
@@ -407,6 +467,18 @@ function yoklamaGerek(t) {
 function takvimGerek(t) {
   var k = kimlik(t);
   if (!yetkiler(k.rol, k.kayit).takvimYonetebilir) throw new Error('Bu işlem için yetkin yok.');
+  return k;
+}
+function etkinlikGerek(t) {
+  var k = kimlik(t);
+  if (!yetkiler(k.rol, k.kayit).etkinlikYonetebilir) {
+    throw new Error('Etkinlik yönetme yetkin yok. Admin, hesabına bu izni verebilir.');
+  }
+  return k;
+}
+function mazeretGerek(t) {
+  var k = kimlik(t);
+  if (!yetkiler(k.rol, k.kayit).mazeretKararVerebilir) throw new Error('Mazeret onaylama yetkin yok.');
   return k;
 }
 function katilimciGerek(t) {
@@ -429,7 +501,7 @@ function doGet(e) {
   var p = (e && e.parameter) || {};
   if (p.action === 'karar') return kararSayfasi(p);
   if (p.action === 'ping') {
-    return ContentService.createTextOutput(JSON.stringify({ ok: true, veri: { takim: ayarOku('takim_adi'), surum: '2.1' } }))
+    return ContentService.createTextOutput(JSON.stringify({ ok: true, veri: { takim: ayarOku('takim_adi'), surum: '2.5' } }))
       .setMimeType(ContentService.MimeType.JSON);
   }
   return HtmlService.createHtmlOutput(
@@ -457,6 +529,10 @@ function yonlendir(action, d) {
     case 'takvim.calismaGuncelle':return calismaGuncelle(d);
     case 'takvim.calismaSil':     return calismaSil(d);
     case 'takvim.programUret':    return programdanUret(d);
+    case 'sezon.ekle':            return sezonEkle(d);
+    case 'sezon.guncelle':        return sezonGuncelle(d);
+    case 'sezon.sil':             return sezonSil(d);
+    case 'sezon.yoklamaAc':       return sezonYoklamaAc(d);
 
     case 'admin.yetkiliEkle':     return yetkiliEkle(d);
     case 'admin.yetkiliGuncelle': return yetkiliGuncelle(d);
@@ -595,13 +671,18 @@ function yetkiliPanel(d) {
     benim: { ad: k.ad, rol: k.rol, rolAdi: ROL_ADI[k.rol], eposta: String(k.kayit.eposta || ''), kullanici_adi: String(k.kayit.kullanici_adi || '') },
     yetkiler: Y, calismalar: calismalar,
     program: JSON.parse(ayarOku('program') || '[]'),
+    tatiller: tatilleri(),
     pencereSaat: varsayilanPencere(),
     takimSaatDilimi: tz(), sunucuZamani: isoUTC(simdi()),
-    rolAdlari: ROL_ADI
+    sezon: sezonListesi(), kategoriler: KATEGORI,
+    bugun: tarihMetin(simdi()), rolAdlari: ROL_ADI
   };
 
-  // Kaptan (bölüm şefi): sadece takvim
-  if (!Y.yoklamaAlabilir) return cevap;
+  // Kaptan (bölüm şefi): takvim; mazeret onay izni varsa mazeret listesi de
+  if (!Y.yoklamaAlabilir) {
+    if (Y.mazeretKararVerebilir) mazeretListeleriniEkle(cevap, calismalar);
+    return cevap;
+  }
 
   var kisiler = katilimcilar();
   var yoklamalar = satirlar(TABS.YOKLAMA), mazeretler = satirlar(TABS.MAZERET);
@@ -636,26 +717,7 @@ function yetkiliPanel(d) {
     });
   }
 
-  var adlar = {};
-  kisiler.forEach(function (u) { adlar[u.id] = u.tamAd; });
-  satirlar(TABS.UYELER).forEach(function (u) { adlar[String(u.id)] = u.ad + ' ' + u.soyad; });
-
-  cevap.bekleyenMazeretler = mazeretler.filter(function (m) { return String(m.durum) === MAZERET_DURUM.BEKLIYOR; })
-    .map(function (m) {
-      var c = calismalar.filter(function (x) { return x.id === String(m.calisma_id); })[0];
-      return { id: String(m.id), uyeAd: adlar[String(m.uye_id)] || '(silinmiş)',
-               calisma: c ? c.tarih + ' · ' + c.baslangic + '-' + c.bitis : '(silinmiş)',
-               calismaTarih: c ? c.tarih : '', ileriTarihli: c ? !c.gecti : false,
-               gerekce: m.gerekce, gonderim: String(m.gonderim) };
-    }).sort(function (a, b) { return String(b.gonderim).localeCompare(String(a.gonderim)); });
-
-  cevap.gecmisMazeretler = mazeretler.filter(function (m) { return String(m.durum) !== MAZERET_DURUM.BEKLIYOR; })
-    .map(function (m) {
-      var c = calismalar.filter(function (x) { return x.id === String(m.calisma_id); })[0];
-      return { id: String(m.id), uyeAd: adlar[String(m.uye_id)] || '-', calisma: c ? c.tarih : '-',
-               gerekce: m.gerekce, durum: String(m.durum),
-               karar: String(m.karar_zamani || ''), kararVeren: String(m.karar_veren || '') };
-    }).sort(function (a, b) { return String(b.karar).localeCompare(String(a.karar)); }).slice(0, 50);
+  mazeretListeleriniEkle(cevap, calismalar);
 
   if (Y.yetkiliAtayabilir) {
     cevap.yetkililer = satirlar(TABS.YETKILILER).map(function (y) {
@@ -663,6 +725,8 @@ function yetkiliPanel(d) {
                eposta: String(y.eposta), kullanici_adi: String(y.kullanici_adi || ''),
                rol: String(y.rol), rolAdi: ROL_ADI[String(y.rol)] || String(y.rol),
                aktif: String(y.aktif) !== 'false', uyeTakibi: String(y.uye_takibi) === 'true',
+               etkinlikYetkisi: String(y.etkinlik_yetkisi) === 'true',
+               mazeretYetkisi: String(y.mazeret_yetkisi) === 'true',
                olusturma: String(y.olusturma || ''), kendisi: String(y.id) === String(k.id) };
     }).sort(function (a, b) {
       var s = { admin: 0, yonetici: 1, kaptan: 2 };
@@ -700,6 +764,8 @@ function yetkiliEkle(d) {
     id: yeniId(rol.charAt(0)), ad: ad, soyad: soyad, eposta: eposta, kullanici_adi: ka,
     sifre_hash: sifreHash(sifre, salt), salt: salt, rol: rol, aktif: 'true',
     uye_takibi: (rol === ROL.KAPTAN && d.uyeTakibi) ? 'true' : 'false',
+    etkinlik_yetkisi: (rol === ROL.KAPTAN && d.etkinlikYetkisi) ? 'true' : 'false',
+    mazeret_yetkisi: (rol === ROL.KAPTAN && d.mazeretYetkisi) ? 'true' : 'false',
     olusturma: zamanMetin(simdi()), ekleyen: k.ad
   });
   log(k.ad, 'yetkili_ekle', ROL_ADI[rol] + ': ' + ad + ' ' + soyad);
@@ -741,12 +807,22 @@ function yetkiliGuncelle(d) {
     var r = [ROL.ADMIN, ROL.YONETICI, ROL.KAPTAN].indexOf(d.rol) >= 0 ? d.rol : ROL.YONETICI;
     if (String(y.rol) === ROL.ADMIN && r !== ROL.ADMIN) sonAdminKontrol(y.id);
     yeni.rol = r;
-    if (r !== ROL.KAPTAN) yeni.uye_takibi = 'false';
+    if (r !== ROL.KAPTAN) { yeni.uye_takibi = 'false'; yeni.etkinlik_yetkisi = 'false'; yeni.mazeret_yetkisi = 'false'; }
   }
   if (d.uyeTakibi !== undefined) {
     var hedefRol = yeni.rol || String(y.rol);
     if (hedefRol !== ROL.KAPTAN && d.uyeTakibi) throw new Error('Katılım takibi yalnızca Kaptan rolünde açılabilir.');
     yeni.uye_takibi = d.uyeTakibi ? 'true' : 'false';
+  }
+  if (d.etkinlikYetkisi !== undefined) {
+    var hedefRol2 = yeni.rol || String(y.rol);
+    if (hedefRol2 !== ROL.KAPTAN && d.etkinlikYetkisi) throw new Error('Bu izin yalnızca Kaptan rolünde açılabilir; admin ve yöneticide zaten var.');
+    yeni.etkinlik_yetkisi = d.etkinlikYetkisi ? 'true' : 'false';
+  }
+  if (d.mazeretYetkisi !== undefined) {
+    var hedefRol3 = yeni.rol || String(y.rol);
+    if (hedefRol3 !== ROL.KAPTAN && d.mazeretYetkisi) throw new Error('Bu izin yalnızca Kaptan rolünde açılabilir; admin ve yöneticide zaten var.');
+    yeni.mazeret_yetkisi = d.mazeretYetkisi ? 'true' : 'false';
   }
   if (d.aktif !== undefined) {
     if (String(y.id) === String(k.id) && !d.aktif) throw new Error('Kendi hesabını pasife alamazsın.');
@@ -926,20 +1002,53 @@ function mazeretSonHesapla(verilen, tarih, bitis) {
 /** Haftalık programdan toplu üretim. Toplu üretimde bildirim maili GÖNDERİLMEZ. */
 function programdanUret(d) {
   var k = takvimGerek(d.token);
+  var sayac = programUret(String(d.baslangicTarih), String(d.bitisTarih), k.ad);
+  var atlanan = programUret.sonAtlanan || 0;
+  log(k.ad, 'program_uret', sayac + ' çalışma');
+  return { mesaj: sayac + ' çalışma takvime eklendi' +
+    (atlanan ? ' · ' + atlanan + ' tatil günü atlandı' : '') +
+    '. (Toplu üretimde bildirim maili gönderilmez.)' };
+}
+
+/** Kayıtlı tatil aralıkları. */
+function tatilleri() {
+  try {
+    var t = JSON.parse(ayarOku('tatiller') || '[]');
+    return (t instanceof Array) ? t : [];
+  } catch (e) { return []; }
+}
+/** Verilen gün (yyyy-MM-dd) bir tatile denk geliyorsa tatilin adını döner. */
+function tatilAdi(gun, liste) {
+  var t = liste || tatilleri();
+  for (var i = 0; i < t.length; i++) {
+    var b = String(t[i].bas || ''), s2 = String(t[i].bit || b);
+    if (b && gun >= b && gun <= s2) return String(t[i].ad || 'Tatil');
+  }
+  return '';
+}
+
+/**
+ * Haftalık programı (varsayılan: Pazartesi ve Cuma 16:30–17:30, Türkiye saati)
+ * verilen tarih aralığına gerçek çalışma olarak yazar. Aynı gün+saat varsa atlar.
+ * Yetki kontrolü yapmaz — çağıran taraf yapar.
+ */
+function programUret(basTarih, bitTarih, ekleyenAd) {
   var program = JSON.parse(ayarOku('program') || '[]');
   if (!program.length) throw new Error('Haftalık program tanımlı değil.');
-  var bas = new Date(String(d.baslangicTarih) + 'T12:00:00Z');
-  var bit = new Date(String(d.bitisTarih) + 'T12:00:00Z');
+  var bas = new Date(basTarih + 'T12:00:00Z');
+  var bit = new Date(bitTarih + 'T12:00:00Z');
   if (isNaN(bas.getTime()) || isNaN(bit.getTime()) || bit < bas) throw new Error('Tarih aralığı geçersiz.');
   if ((bit - bas) / 86400000 > 400) throw new Error('Aralık en fazla 400 gün olabilir.');
 
   var mevcut = {};
   satirlar(TABS.CALISMA).forEach(function (c) { mevcut[gunduzTarih(c.tarih) + '|' + saatMetin(c.baslangic)] = true; });
 
-  var sayac = 0, g = new Date(bas.getTime());
+  var tatilListesi = tatilleri();
+  var sayac = 0, atlanan = 0, g = new Date(bas.getTime());
   while (g.getTime() <= bit.getTime()) {
     var isoGun = g.getUTCDay() === 0 ? 7 : g.getUTCDay();
     var t = Utilities.formatDate(g, 'UTC', 'yyyy-MM-dd');
+    if (tatilAdi(t, tatilListesi)) { atlanan++; g = new Date(g.getTime() + 86400000); continue; }
     program.forEach(function (p) {
       if (Number(p.gun) !== isoGun) return;
       var anahtar = t + '|' + p.baslangic;
@@ -947,13 +1056,40 @@ function programdanUret(d) {
       ekle(TABS.CALISMA, { id: yeniId('c'), tarih: t, baslangic: p.baslangic, bitis: p.bitis,
         baslik: p.baslik || 'Takım Çalışması', aciklama: '',
         mazeret_son: mazeretSonHesapla(null, t, p.bitis),
-        olusturma: zamanMetin(simdi()), olusturan: k.ad });
+        olusturma: zamanMetin(simdi()), olusturan: ekleyenAd || 'Haftalık program' });
       mevcut[anahtar] = true; sayac++;
     });
     g = new Date(g.getTime() + 86400000);
   }
-  log(k.ad, 'program_uret', sayac + ' çalışma');
-  return { mesaj: sayac + ' çalışma takvime eklendi. (Toplu üretimde bildirim maili gönderilmez.)' };
+  programUret.sonAtlanan = atlanan;
+  return sayac;
+}
+
+/**
+ * Tatile denk gelen ileri tarihli çalışmaları siler.
+ * Yoklaması veya mazereti işlenmiş olanlara dokunmaz.
+ */
+function tatildekiCalismalariTemizle() {
+  var tatilListesi = tatilleri();
+  if (!tatilListesi.length) return { silinen: 0, korunan: 0 };
+  var bugun = Utilities.formatDate(simdi(), SETUP.SAAT_DILIMI, 'yyyy-MM-dd');
+  var yoklamalar = satirlar(TABS.YOKLAMA), mazeretler = satirlar(TABS.MAZERET);
+  var dolu = {};
+  yoklamalar.forEach(function (y) { dolu[String(y.calisma_id)] = true; });
+  mazeretler.forEach(function (m) { dolu[String(m.calisma_id)] = true; });
+
+  var silinecek = [], korunan = 0;
+  satirlar(TABS.CALISMA).forEach(function (c) {
+    var g = gunduzTarih(c.tarih);
+    if (g <= bugun) return;
+    if (!tatilAdi(g, tatilListesi)) return;
+    if (dolu[String(c.id)]) { korunan++; return; }
+    silinecek.push(c._satir);
+  });
+  // Satır numaraları kaydığı için sondan başa doğru sil
+  silinecek.sort(function (a, b) { return b - a; })
+    .forEach(function (r) { sil(TABS.CALISMA, r); });
+  return { silinen: silinecek.length, korunan: korunan };
 }
 
 /** Tek tek eklenen çalışmalar için üyelere özet bildirim. */
@@ -1031,9 +1167,36 @@ function topluIsaretle(d) {
   return { mesaj: sayac + ' kişi "' + (durum === DURUM.VAR ? 'var' : durum === DURUM.YOK ? 'yok' : durum) + '" olarak işaretlendi.' };
 }
 
-// ---------- Mazeret kararı (ADMIN + YÖNETİCİ) ----------
+
+/** Bekleyen ve karara bağlanmış mazeretleri panel cevabına ekler. */
+function mazeretListeleriniEkle(cevap, calismalar) {
+  var mazeretler = satirlar(TABS.MAZERET);
+  var adlar = {};
+  katilimcilar().forEach(function (u) { adlar[u.id] = u.tamAd; });
+  satirlar(TABS.UYELER).forEach(function (u) { adlar[String(u.id)] = u.ad + ' ' + u.soyad; });
+
+  cevap.bekleyenMazeretler = mazeretler.filter(function (m) { return String(m.durum) === MAZERET_DURUM.BEKLIYOR; })
+    .map(function (m) {
+      var c = calismalar.filter(function (x) { return x.id === String(m.calisma_id); })[0];
+      return { id: String(m.id), uyeAd: adlar[String(m.uye_id)] || '(silinmiş)',
+               calisma: c ? c.tarih + ' · ' + c.baslangic + '-' + c.bitis : '(silinmiş)',
+               calismaTarih: c ? c.tarih : '', ileriTarihli: c ? !c.gecti : false,
+               gerekce: m.gerekce, gonderim: String(m.gonderim) };
+    }).sort(function (a, b) { return String(b.gonderim).localeCompare(String(a.gonderim)); });
+
+  cevap.gecmisMazeretler = mazeretler.filter(function (m) { return String(m.durum) !== MAZERET_DURUM.BEKLIYOR; })
+    .map(function (m) {
+      var c = calismalar.filter(function (x) { return x.id === String(m.calisma_id); })[0];
+      return { id: String(m.id), uyeAd: adlar[String(m.uye_id)] || '-', calisma: c ? c.tarih : '-',
+               gerekce: m.gerekce, durum: String(m.durum),
+               karar: String(m.karar_zamani || ''), kararVeren: String(m.karar_veren || '') };
+    }).sort(function (a, b) { return String(b.karar).localeCompare(String(a.karar)); }).slice(0, 50);
+  return cevap;
+}
+
+// ---------- Mazeret kararı (admin, yönetici, izinli kaptan) ----------
 function mazeretKarar(d) {
-  var k = yoklamaGerek(d.token);
+  var k = mazeretGerek(d.token);
   return mazeretKararUygula(d.mazeretId, d.karar, k.ad);
 }
 
@@ -1082,8 +1245,211 @@ function ayarKaydet(d) {
     });
     ayarYaz('program', JSON.stringify(d.program));
   }
+  if (d.tatiller !== undefined) {
+    if (!Array.isArray(d.tatiller)) throw new Error('Tatil listesi geçersiz.');
+    var temiz = d.tatiller.map(function (t) {
+      var b = String(t.bas || '').slice(0, 10), s2 = String(t.bit || '').slice(0, 10) || b;
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(b) || !/^\d{4}-\d{2}-\d{2}$/.test(s2)) {
+        throw new Error('Tatil tarihi YYYY-AA-GG biçiminde olmalı: ' + (t.ad || b));
+      }
+      if (s2 < b) throw new Error('Tatil bitişi başlangıçtan önce olamaz: ' + (t.ad || b));
+      return { bas: b, bit: s2, ad: String(t.ad || 'Tatil').slice(0, 80) };
+    }).sort(function (a, b2) { return a.bas.localeCompare(b2.bas); });
+    ayarYaz('tatiller', JSON.stringify(temiz));
+  }
   log(k.ad, 'ayar_kaydet', '');
   return { mesaj: 'Ayarlar kaydedildi.' };
+}
+
+
+// ====================== 9b) SEZON TAKVİMİ ======================
+/**
+ * Sezon takvimi kaydı = yoklaması olmayan takvim girdisi.
+ * Beş kategori: FRC, VEX, Hibe, Ödül, Etkinlik.
+ * Yalnızca "Etkinlik" kategorisinde yoklama açılabilir.
+ */
+function sezonListesi() {
+  var bugun = tarihMetin(simdi());
+  return satirlar(TABS.SEZON).map(function (e) {
+    var bas = gunduzTarih(e.baslangic);
+    var bit = gunduzTarih(e.bitis) || bas;
+    var kat = kategoriVar(e.kategori) ? String(e.kategori) : 'etkinlik';
+    return {
+      id: String(e.id), baslik: String(e.baslik || ''),
+      kategori: kat, kategoriAdi: kategoriAdi(kat),
+      yoklamaAcilabilir: KATEGORI[kat].yoklama,
+      baslangic: bas, bitis: bit, saat: String(e.saat || ''),
+      aciklama: String(e.aciklama || ''), kilometre: String(e.kilometre) === 'true',
+      gecti: bit < bugun, olusturan: String(e.olusturan || '')
+    };
+  }).sort(function (a, b) { return a.baslangic.localeCompare(b.baslangic); });
+}
+
+function sezonDogrula(d) {
+  var bas = String(d.baslangic || '').slice(0, 10);
+  var bit = String(d.bitis || '').slice(0, 10) || bas;
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(bas)) throw new Error('Başlangıç tarihi YYYY-AA-GG olmalı.');
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(bit)) throw new Error('Bitiş tarihi YYYY-AA-GG olmalı.');
+  if (bit < bas) throw new Error('Bitiş tarihi başlangıçtan önce olamaz.');
+  var baslik = String(d.baslik || '').trim();
+  if (baslik.length < 2) throw new Error('Başlık gerekli.');
+  return { bas: bas, bit: bit, baslik: baslik, kat: kategoriVar(d.kategori) ? d.kategori : 'etkinlik' };
+}
+
+function sezonEkle(d) {
+  var k = etkinlikGerek(d.token);
+  var v = sezonDogrula(d);
+  var e = { id: yeniId('s'), baslik: v.baslik, kategori: v.kat, baslangic: v.bas, bitis: v.bit,
+            saat: String(d.saat || '').trim(), aciklama: String(d.aciklama || '').trim(),
+            kilometre: d.kilometre ? 'true' : 'false',
+            olusturma: zamanMetin(simdi()), olusturan: k.ad };
+  ekle(TABS.SEZON, e);
+  log(k.ad, 'sezon_ekle', kategoriAdi(v.kat) + ' · ' + v.bas + ' ' + v.baslik);
+  return { id: e.id, mesaj: kategoriAdi(v.kat) + ' takvimine eklendi: ' + v.baslik };
+}
+
+function sezonGuncelle(d) {
+  var k = etkinlikGerek(d.token);
+  var e = satirlar(TABS.SEZON).filter(function (x) { return String(x.id) === String(d.kayitId); })[0];
+  if (!e) throw new Error('Takvim kaydı bulunamadı.');
+  var yeni = {};
+  if (d.baslik) yeni.baslik = String(d.baslik).trim();
+  if (d.kategori) {
+    if (!kategoriVar(d.kategori)) throw new Error('Geçersiz kategori.');
+    yeni.kategori = d.kategori;
+  }
+  if (d.baslangic || d.bitis) {
+    var v = sezonDogrula({ baslangic: d.baslangic || gunduzTarih(e.baslangic),
+                           bitis: d.bitis || gunduzTarih(e.bitis),
+                           baslik: d.baslik || e.baslik, kategori: d.kategori || e.kategori });
+    yeni.baslangic = v.bas; yeni.bitis = v.bit;
+  }
+  if (d.saat !== undefined) yeni.saat = String(d.saat).trim();
+  if (d.aciklama !== undefined) yeni.aciklama = String(d.aciklama).trim();
+  if (d.kilometre !== undefined) yeni.kilometre = d.kilometre ? 'true' : 'false';
+  guncelle(TABS.SEZON, e._satir, yeni);
+  log(k.ad, 'sezon_guncelle', String(e.baslik));
+  return { mesaj: 'Takvim kaydı güncellendi.' };
+}
+
+function sezonSil(d) {
+  var k = etkinlikGerek(d.token);
+  var e = satirlar(TABS.SEZON).filter(function (x) { return String(x.id) === String(d.kayitId); })[0];
+  if (!e) throw new Error('Takvim kaydı bulunamadı.');
+  sil(TABS.SEZON, e._satir);
+  log(k.ad, 'sezon_sil', String(e.baslik));
+  return { mesaj: 'Takvim kaydı silindi.' };
+}
+
+/**
+ * Yalnızca "Etkinlik" kategorisindeki kayıtlar için yoklama açar:
+ * o gün için gerçek bir çalışma oluşturur. Takvim kaydı silinmez.
+ */
+function sezonYoklamaAc(d) {
+  var k = yoklamaGerek(d.token);
+  var e = satirlar(TABS.SEZON).filter(function (x) { return String(x.id) === String(d.kayitId); })[0];
+  if (!e) throw new Error('Takvim kaydı bulunamadı.');
+  var kat = kategoriVar(e.kategori) ? String(e.kategori) : 'etkinlik';
+  if (!KATEGORI[kat].yoklama) {
+    throw new Error(kategoriAdi(kat) + ' kayıtlarında yoklama açılamaz. Yoklama yalnızca Etkinlik kategorisinde açılabilir.');
+  }
+  var tarih = String(d.tarih || gunduzTarih(e.baslangic)).slice(0, 10);
+  var bas = String(d.baslangic || '16:30').slice(0, 5);
+  var bit = String(d.bitis || '17:30').slice(0, 5);
+  if (bit <= bas) throw new Error('Bitiş saati başlangıçtan sonra olmalı.');
+  if (satirlar(TABS.CALISMA).filter(function (c) {
+    return gunduzTarih(c.tarih) === tarih && saatMetin(c.baslangic) === bas;
+  })[0]) throw new Error('Bu tarih ve saatte bir çalışma zaten var.');
+
+  var c = { id: yeniId('c'), tarih: tarih, baslangic: bas, bitis: bit,
+            baslik: String(e.baslik), aciklama: String(e.aciklama || ''),
+            mazeret_son: mazeretSonHesapla(d.mazeretSon, tarih, bit),
+            olusturma: zamanMetin(simdi()), olusturan: k.ad };
+  ekle(TABS.CALISMA, c);
+  log(k.ad, 'sezon_yoklama_ac', tarih + ' ' + e.baslik);
+  var bildirim = d.bildirimGonder !== false ? yeniCalismaBildirimi([c], k.ad) : 0;
+  return { id: c.id, mesaj: '"' + e.baslik + '" için yoklama açıldı: ' + tarih + ' ' + bas + '-' + bit +
+           (bildirim ? ' · ' + bildirim + ' kişiye bildirim gönderildi' : '') };
+}
+
+
+/**
+ * FRC 2027 resmi sezon takvimini tek seferde içeri aktarır (FRC ve Ödül takvimlerine).
+ * Aynı başlık + tarih varsa atlar, iki kez çalıştırmak zararsızdır.
+ * VEX, Hibe ve Etkinlik takvimlerini panelden kendin doldurursun.
+ */
+function sezonTakvimiIceAktar() {
+  /* Kaynaklar:
+     - firstinspires.org/programs/calendar (FRC 2027)
+     - frc-events.firstinspires.org/2027/TUAK (Ankara Regional, event kodu TUAK)
+     Tarihler ABD Doğu Saati'ne göre ilan edilmiştir. */
+  var KAYITLAR = [
+    { kat:'frc',  bas:'2027-01-09', bit:'2027-01-09', km:true,
+      ad:'FRC 2027 Kickoff', saat:'12:00–13:30 (ET)',
+      not:'Sezonun oyunu açıklanıyor. Kit değişim sistemi ve FIRST Choice öncelikli listesi de aynı gün açılıyor.' },
+    { kat:'frc',  bas:'2027-01-09', bit:'2027-01-09', km:false,
+      ad:'Sanal kit paylaşımı (Virtual Kit Kickoff Release)', saat:'13:00 (ET)', not:'' },
+    { kat:'odul', bas:'2027-01-12', bit:'2027-01-12', km:false,
+      ad:'Digital Animation Award son teslim', saat:'23:59 (ET)', not:'' },
+    { kat:'frc',  bas:'2027-01-13', bit:'2027-01-13', km:false,
+      ad:'Resmî Soru-Cevap (Q&A) açılışı', saat:'', not:'21 Nisan 2027\'ye kadar açık kalıyor.' },
+    { kat:'frc',  bas:'2027-01-16', bit:'2027-01-16', km:false,
+      ad:'Kickoff kit değişim sistemi kapanışı', saat:'12:00 (ET)', not:'' },
+    { kat:'frc',  bas:'2027-01-18', bit:'2027-01-18', km:false,
+      ad:'FIRST Choice öncelikli listesi kapanışı', saat:'12:00 (ET)', not:'' },
+    { kat:'frc',  bas:'2027-01-21', bit:'2027-01-21', km:false,
+      ad:'Ek etkinlik ödemeleri son tarih', saat:'17:00 (ET)', not:'' },
+    { kat:'frc',  bas:'2027-01-29', bit:'2027-01-29', km:false,
+      ad:'FIRST Choice normal sipariş dönemi başlıyor', saat:'', not:'' },
+    { kat:'odul', bas:'2027-02-04', bit:'2027-02-04', km:false,
+      ad:'Woodie Flowers & FIRST Leadership Award başvuru kapanışı', saat:'', not:'' },
+    { kat:'odul', bas:'2027-02-11', bit:'2027-02-11', km:false,
+      ad:'FIRST Impact Award başvuru kapanışı', saat:'',
+      not:'Impact videosu dahil tüm başvuru materyallerinin son teslim tarihi.' },
+    { kat:'frc',  bas:'2027-02-20', bit:'2027-02-20', km:true,
+      ad:'Week Zero', saat:'', not:'Robotun rakipsiz test edildiği açılış etkinliği.' },
+    { kat:'frc',  bas:'2027-03-03', bit:'2027-03-07', km:false, ad:'1. Hafta yarışmaları', saat:'', not:'' },
+    { kat:'frc',  bas:'2027-03-10', bit:'2027-03-14', km:false, ad:'2. Hafta yarışmaları', saat:'', not:'' },
+    { kat:'frc',  bas:'2027-03-17', bit:'2027-03-21', km:false, ad:'3. Hafta yarışmaları', saat:'', not:'' },
+    { kat:'frc',  bas:'2027-03-19', bit:'2027-03-21', km:true,
+      ad:'Ankara Regional — bizim yarışmamız', saat:'',
+      not:'ODTÜ GVO Lisesi Spor Salonu, Çankaya/Ankara. Event kodu TUAK, 3. hafta. FRC 9233 Luminous bu etkinlikte yarışıyor.' },
+    { kat:'frc',  bas:'2027-03-24', bit:'2027-03-28', km:false, ad:'4. Hafta yarışmaları', saat:'', not:'' },
+    { kat:'frc',  bas:'2027-03-31', bit:'2027-04-04', km:false, ad:'5. Hafta yarışmaları', saat:'', not:'' },
+    { kat:'frc',  bas:'2027-04-07', bit:'2027-04-11', km:false, ad:'6. Hafta yarışmaları', saat:'', not:'' },
+    { kat:'frc',  bas:'2027-04-14', bit:'2027-04-18', km:false, ad:'7. Hafta yarışmaları', saat:'', not:'' },
+    { kat:'frc',  bas:'2027-04-16', bit:'2027-04-16', km:false,
+      ad:'Championship ödemesi son tarih', saat:'17:00 (ET)', not:'' },
+    { kat:'frc',  bas:'2027-04-21', bit:'2027-04-21', km:false,
+      ad:'FIRST Choice ve Q&A kapanışı', saat:'12:00 (ET)', not:'' },
+    { kat:'frc',  bas:'2027-04-28', bit:'2027-05-01', km:true,
+      ad:'FIRST Championship — Houston, TX', saat:'', not:'Sezonun final etkinliği.' }
+  ];
+
+  var IMZA = 'Sezon takvimi';
+  // Daha önce bu fonksiyonla eklenmiş kayıtları sil (tarihler düzeltildiği için)
+  var eski = satirlar(TABS.SEZON)
+    .filter(function (e) { return String(e.olusturan) === IMZA; })
+    .map(function (e) { return e._satir; })
+    .sort(function (a, b) { return b - a; });
+  eski.forEach(function (r) { sil(TABS.SEZON, r); });
+
+  var z = zamanMetin(simdi());
+  KAYITLAR.forEach(function (e) {
+    ekle(TABS.SEZON, {
+      id: yeniId('s'), baslik: e.ad, kategori: e.kat,
+      baslangic: e.bas, bitis: e.bit, saat: e.saat, aciklama: e.not,
+      kilometre: e.km ? 'true' : 'false', olusturma: z, olusturan: IMZA
+    });
+  });
+
+  var m = 'SEZON TAKVİMİ İÇE AKTARILDI\n\n' +
+    eski.length + ' eski kayıt silindi\n' +
+    KAYITLAR.length + ' kayıt eklendi (FRC + Ödül)\n\n' +
+    'Ankara Regional: 19–21 Mart 2027, ODTÜ GVO Lisesi Spor Salonu.\n' +
+    'Kaynak: firstinspires.org takvimi ve frc-events TUAK sayfası.';
+  Logger.log(m);
+  return m;
 }
 
 // ====================== 10) ÜYE / KATILIMCI PANELİ ======================
@@ -1112,7 +1478,9 @@ function uyePanel(d) {
     kullanici_adi: String(k.kayit.kullanici_adi || ''), eposta: String(k.kayit.eposta || ''),
     ist: istatistik(k.id, calismalar, yoklamalar, mazeretler),
     program: JSON.parse(ayarOku('program') || '[]'),
+    tatiller: tatilleri(),
     takimSaatDilimi: tz(), sunucuZamani: isoUTC(simdi()),
+    sezon: sezonListesi(), kategoriler: KATEGORI, bugun: tarihMetin(simdi()),
     tumCalismalar: liste,
     yaklasan: liste.filter(function (c) { return !c.gecti; })
       .sort(function (a, b) { return (a.tarih + a.baslangic).localeCompare(b.tarih + b.baslangic); }),
@@ -1190,7 +1558,8 @@ function bildirimAlicilari() {
   var l = satirlar(TABS.YETKILILER)
     .filter(function (y) {
       return String(y.aktif) !== 'false' && String(y.eposta).indexOf('@') > 0 &&
-             (String(y.rol) === ROL.ADMIN || String(y.rol) === ROL.YONETICI);
+             (String(y.rol) === ROL.ADMIN || String(y.rol) === ROL.YONETICI ||
+              (String(y.rol) === ROL.KAPTAN && String(y.mazeret_yetkisi) === 'true'));
     })
     .map(function (y) { return String(y.eposta).trim(); });
   var t = [];

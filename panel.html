@@ -46,12 +46,51 @@
       </div>
     </div>
 
+    <div class="kart" style="padding:13px 16px;margin-bottom:14px">
+      <div class="kat-suzgec" id="katSuzgec"></div>
+    </div>
     <div id="takvimKap" style="margin-bottom:22px"></div>
+
+    <div class="baslik-satiri" style="margin-bottom:10px"><div><h2 style="font-size:17px">Takvime ekle</h2><p>Yoklaması olan takım çalışmaları ile yoklaması olmayan takvim kayıtları ayrı ayrı eklenir.</p></div></div>
+    <div class="kart" id="kartEtkinlikEkle" hidden>
+      <h3>Etkinlik · yarışma · hibe · ödül ekle</h3>
+      <p class="ipucu">Takım çalışması dışındaki her şey buradan eklenir: yarışmalar (FRC, VEX), hibe başvuruları, ödül son tarihleri ve etkinlikler. Bunlar katılım oranını etkilemez — yalnızca <b>Etkinlik</b> kayıtlarında istersen yoklama açabilirsin.</p>
+      <form id="formEtkinlikEkle">
+        <div class="form-izgara k2">
+          <label class="alan"><span>Başlık *</span><input type="text" id="eeBaslik" required placeholder="Impact Award başvurusu son tarih"></label>
+          <label class="alan"><span>Saat / not (isteğe bağlı)</span><input type="text" id="eeSaat" placeholder="15:00 veya 12:00–13:30"></label>
+          <label class="alan"><span>Başlangıç tarihi *</span><input type="date" id="eeBas" required></label>
+          <label class="alan"><span>Bitiş tarihi (çok günlükse)</span><input type="date" id="eeBit"><div class="yardim">Boş bırakırsan tek günlük sayılır.</div></label>
+        </div>
+        <div class="form-izgara" style="margin-top:14px">
+          <label class="alan"><span>Açıklama</span><input type="text" id="eeAciklama" placeholder="Impact videosu dahil tüm materyallerin son teslim tarihi"></label>
+          <label class="alan">
+            <span>Kategori *</span>
+            <div class="kategori-secici" id="eeKategori">
+              <label class="ek-frc"><input type="radio" name="eekat" value="frc" checked> FRC</label>
+              <label class="ek-vex"><input type="radio" name="eekat" value="vex"> VEX</label>
+              <label class="ek-hibe"><input type="radio" name="eekat" value="hibe"> Hibe</label>
+              <label class="ek-odul"><input type="radio" name="eekat" value="odul"> Ödül</label>
+              <label class="ek-etkinlik"><input type="radio" name="eekat" value="etkinlik"> Etkinlik</label>
+            </div>
+          </label>
+        </div>
+        <div class="satir-dugme">
+          <button type="submit" class="btn btn-ana" id="eeBtn">Etkinliği ekle</button>
+          <label style="display:flex;align-items:center;gap:7px;font-size:13px;color:var(--soluk)">
+            <input type="checkbox" id="eeKilometre" style="width:auto"> Kilometre taşı (takvimde yıldızla işaretlenir)
+          </label>
+          <label id="eeYoklamaAlan" hidden style="display:flex;align-items:center;gap:7px;font-size:13px;color:var(--soluk)">
+            <input type="checkbox" id="eeYoklama" style="width:auto"> Bu etkinliğe yoklama da aç
+          </label>
+        </div>
+      </form>
+    </div>
 
     <div class="izgara izgara-2">
       <div class="kart">
-        <h3>Tek çalışma ekle</h3>
-        <p class="ipucu">Eklenince e-postası kayıtlı üyelere bildirim gider.</p>
+        <h3>Takım çalışması ekle <span class="nisan ok-var" style="vertical-align:2px">yoklamalı</span></h3>
+        <p class="ipucu">Yoklaması alınan tek bir çalışma. Eklenince e-postası kayıtlı üyelere bildirim gider.</p>
         <form id="formCalismaEkle">
           <div class="form-izgara k2">
             <label class="alan"><span>Tarih *</span><input type="date" id="ceTarih" required></label>
@@ -78,7 +117,7 @@
 
       <div class="kart">
         <h3>Programdan toplu üret</h3>
-        <p class="ipucu">Haftalık programa göre seçtiğin aralıktaki tüm çalışmaları oluşturur. Var olanlar tekrarlanmaz, bildirim maili gönderilmez.</p>
+        <p class="ipucu">Haftalık programa göre seçtiğin aralıktaki tüm çalışmaları oluşturur. Var olanlar tekrarlanmaz, bildirim maili gönderilmez. <b>Tatillere denk gelen günler atlanır.</b></p>
         <div class="program-ozet" id="programOzetKutu"></div>
         <form id="formUret" style="margin-top:16px">
           <div class="form-izgara k2">
@@ -95,8 +134,14 @@
       </div>
     </div>
 
+
     <div class="baslik-satiri" style="margin-top:12px"><div><h2 style="font-size:17px">Kayıtlı çalışmalar</h2></div></div>
     <div id="calismaListe"></div>
+
+    <div class="baslik-satiri" style="margin-top:26px">
+      <div><h2 style="font-size:17px">Sezon takvimi</h2><p>FRC, VEX, Hibe, Ödül ve Etkinlik kayıtları. Takım bir etkinlikte toplanacaksa "Yoklama aç" diyebilirsin.</p></div>
+    </div>
+    <div id="etkinlikListe"></div>
   </section>
 
   <!-- ============ YOKLAMA ============ -->
@@ -194,10 +239,18 @@
             </select>
           </label>
           <label class="alan" id="yeTakipAlan" hidden>
-            <span>Katılım takibi</span>
+            <span>Kaptan ek izinleri</span>
             <label style="display:flex;align-items:center;gap:8px;font-size:14px;padding-top:9px">
               <input type="checkbox" id="yeTakip" style="width:auto">
-              Kendi katılımını görsün ve mazeret bildirebilsin
+              Kendi katılımını görsün, mazeret bildirebilsin
+            </label>
+            <label style="display:flex;align-items:center;gap:8px;font-size:14px;padding-top:7px">
+              <input type="checkbox" id="yeEtkinlik" style="width:auto">
+              Sezon takvimine kayıt ekleyip düzenleyebilsin
+            </label>
+            <label style="display:flex;align-items:center;gap:8px;font-size:14px;padding-top:7px">
+              <input type="checkbox" id="yeMazeret" style="width:auto">
+              Mazeretleri onaylayıp reddedebilsin
             </label>
           </label>
         </div>
@@ -247,6 +300,15 @@
         <p class="yardim" style="margin-bottom:12px">Toplu takvim üretimi bu programı kullanır.</p>
         <div id="programSatirlar"></div>
         <button type="button" class="btn btn-k" id="btnProgramEkle">+ Gün ekle</button>
+
+        <h4 style="margin-top:26px;font-size:14px">Tatiller — çalışma üretilmeyen günler</h4>
+        <p class="yardim" style="margin-bottom:12px">
+          MEB 2026-2027 çalışma takvimi ve resmi tatiller hazır geliyor. Bu aralıklara denk gelen
+          günlerde toplu üretim çalışma oluşturmaz. Okul yılı bittikten sonrası için de bir aralık var.
+        </p>
+        <div id="tatilSatirlar"></div>
+        <button type="button" class="btn btn-k" id="btnTatilEkle">+ Tatil ekle</button>
+
         <div class="satir-dugme" style="margin-top:20px"><button type="submit" class="btn btn-ana" id="ayBtn">Ayarları kaydet</button></div>
       </form>
     </div>
@@ -263,6 +325,7 @@
             <tr><td>Yoklama alma</td><td class="ortala">✓</td><td class="ortala">✓</td><td class="ortala">—</td><td class="ortala">—</td></tr>
             <tr><td>Mazeret kararı</td><td class="ortala">✓</td><td class="ortala">✓</td><td class="ortala">—</td><td class="ortala">—</td></tr>
             <tr><td>Takvim ve program</td><td class="ortala">✓</td><td class="ortala">✓</td><td class="ortala">✓</td><td class="ortala">—</td></tr>
+            <tr><td>Sezon takvimi (FRC, VEX, Hibe, Ödül, Etkinlik)</td><td class="ortala">✓</td><td class="ortala">✓</td><td class="ortala">opsiyonel</td><td class="ortala">—</td></tr>
             <tr><td>Kendi katılımı, mazeret</td><td class="ortala">—</td><td class="ortala">—</td><td class="ortala">opsiyonel</td><td class="ortala">✓</td></tr>
           </tbody>
         </table>

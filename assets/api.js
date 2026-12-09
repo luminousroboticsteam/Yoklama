@@ -131,6 +131,34 @@
     bos: { ad: 'İşaretsiz', sinif: 'ok-bos' }
   };
   var ROL_ADI = { admin: 'Admin', yonetici: 'Yönetici', kaptan: 'Kaptan', uye: 'Üye' };
+  var ETK_KAT = {
+    frc:      { ad: 'FRC',      sinif: 'ek-frc',      yoklama: false },
+    vex:      { ad: 'VEX',      sinif: 'ek-vex',      yoklama: false },
+    hibe:     { ad: 'Hibe',     sinif: 'ek-hibe',     yoklama: false },
+    odul:     { ad: 'Ödül',     sinif: 'ek-odul',     yoklama: false },
+    etkinlik: { ad: 'Etkinlik', sinif: 'ek-etkinlik', yoklama: true  }
+  };
+  var KAT_SIRA = ['frc', 'vex', 'hibe', 'odul', 'etkinlik'];
+  function kat(k) { return ETK_KAT[k] || ETK_KAT.etkinlik; }
+  /** 'YYYY-MM-DD' aralığındaki tüm günleri dizi olarak verir. */
+  function gunAraligi(bas, bit) {
+    var g = [], d = new Date(bas + 'T12:00:00'), son = new Date((bit || bas) + 'T12:00:00');
+    var sayac = 0;
+    while (d <= son && sayac < 400) {
+      g.push(d.getFullYear() + '-' + iki(d.getMonth() + 1) + '-' + iki(d.getDate()));
+      d.setDate(d.getDate() + 1); sayac++;
+    }
+    return g;
+  }
+  /** Etkinlik tarih aralığını okunur metne çevirir: '19 – 23 Şubat 2027' / '31 Mart – 4 Nisan 2027' */
+  function etkinlikTarih(e) {
+    if (!e.bitis || e.bitis === e.baslangic) return yerelTarih(e.baslangic + 'T12:00:00');
+    var a = e.baslangic.split('-'), b = e.bitis.split('-');
+    var aG = +a[2], aA = +a[1] - 1, aY = a[0], bG = +b[2], bA = +b[1] - 1, bY = b[0];
+    if (aY === bY && aA === bA) return aG + ' – ' + bG + ' ' + AYLAR[bA] + ' ' + bY;
+    if (aY === bY) return aG + ' ' + AYLAR[aA] + ' – ' + bG + ' ' + AYLAR[bA] + ' ' + bY;
+    return aG + ' ' + AYLAR[aA] + ' ' + aY + ' – ' + bG + ' ' + AYLAR[bA] + ' ' + bY;
+  }
   var ROL_SINIF = { admin: 'rol-admin', yonetici: 'rol-yonetici', kaptan: 'rol-kaptan', uye: 'rol-uye' };
 
   /* ---------- Katılım yüzdeleri ---------- */
@@ -181,9 +209,30 @@
       });
       return h;
     }
+    /** Tatil aralıklarını gün -> ad haritasına açar. */
+    function tatilGunleri() {
+      var h = {};
+      (o.tatiller || []).forEach(function (t) {
+        if (!t.bas) return;
+        gunAraligi(t.bas, t.bit || t.bas).forEach(function (g) { h[g] = t.ad || 'Tatil'; });
+      });
+      return h;
+    }
+    /** Etkinlikler tüm gün sayılır; çok günlüler her güne yayılır. */
+    function etkinlikGunleri() {
+      var h = {};
+      (o.etkinlikler || []).filter(function (e) {
+        return !o.suzgec || o.suzgec(e);
+      }).forEach(function (e) {
+        gunAraligi(e.baslangic, e.bitis).forEach(function (g, i, dizi) {
+          (h[g] = h[g] || []).push({ e: e, ilk: i === 0, son: i === dizi.length - 1, cok: dizi.length > 1 });
+        });
+      });
+      return h;
+    }
 
     function ciz() {
-      var harita = gunler();
+      var harita = gunler(), etkHarita = etkinlikGunleri(), tatHarita = tatilGunleri();
       var ilk = new Date(yil, ay, 1);
       var kayma = (ilk.getDay() === 0 ? 7 : ilk.getDay()) - 1;   // Pazartesi = 0
       var gunSayisi = new Date(yil, ay + 1, 0).getDate();
@@ -203,16 +252,28 @@
       for (var d = 1; d <= gunSayisi; d++) {
         var anahtar = yil + '-' + iki(ay + 1) + '-' + iki(d);
         var liste = harita[anahtar] || [];
+        var etkListe = etkHarita[anahtar] || [];
+        var tatil = tatHarita[anahtar] || '';
         h += '<div class="takvim-hucre' + (anahtar === bugunG ? ' bugun' : '') +
-             (liste.length ? ' dolu' : '') + '" data-gun="' + anahtar + '">' +
+             (tatil ? ' tatil' : '') +
+             (liste.length || etkListe.length ? ' dolu' : '') + '" data-gun="' + anahtar + '"' +
+             (tatil ? ' title="' + kacir(tatil) + '"' : '') + '>' +
              '<span class="gun-no">' + d + '</span>';
+        etkListe.slice(0, 2).forEach(function (x) {
+          var kt = kat(x.e.kategori);
+          h += '<div class="takvim-etkinlik etk ' + kt.sinif + (x.cok ? ' cok-gun' : '') +
+            (x.cok && !x.ilk ? ' devam' : '') + '" title="' + kacir(x.e.baslik) + '">' +
+            (x.e.kilometre ? '<span class="te-yildiz">\u2605</span> ' : '') +
+            kacir(x.cok && !x.ilk ? '…' + x.e.baslik : x.e.baslik) + '</div>';
+        });
         liste.slice(0, 3).forEach(function (c) {
           h += '<div class="takvim-etkinlik ' + (o.sinif ? o.sinif(c) : '') + '" title="' +
             kacir(yerelSaat(c.basISO) + '–' + yerelSaat(c.bitISO) + ' ' + (c.baslik || '')) + '">' +
             '<span class="te-saat">' + kacir(yerelSaat(c.basISO)) + '</span> ' +
             kacir(c.baslik || 'Çalışma') + '</div>';
         });
-        if (liste.length > 3) h += '<div class="takvim-fazla">+' + (liste.length - 3) + ' daha</div>';
+        var fazla = Math.max(0, liste.length - 3) + Math.max(0, etkListe.length - 2);
+        if (fazla) h += '<div class="takvim-fazla">+' + fazla + ' daha</div>';
         h += '</div>';
       }
       h += '</div></div><div class="takvim-detay" id="' + kap.id + '-detay"></div>';
@@ -237,18 +298,30 @@
         kap.querySelectorAll('.takvim-hucre').forEach(function (x) { x.classList.toggle('secili', x.dataset.gun === gun); });
         var det = el(kap.id + '-detay');
         var liste2 = (harita[gun] || []);
-        if (!liste2.length) {
-          det.innerHTML = '<div class="takvim-detay-bos">' + kacir(yerelTarih(gun + 'T12:00:00')) + ' — çalışma yok</div>';
+        var etk2 = (etkHarita[gun] || []).map(function (x) { return x.e; });
+        if (!liste2.length && !etk2.length) {
+          det.innerHTML = '<div class="takvim-detay-bos">' + kacir(yerelTarih(gun + 'T12:00:00')) + ' — kayıt yok</div>';
           return;
         }
         det.innerHTML = '<div class="takvim-detay-baslik">' + kacir(yerelTarih(gun + 'T12:00:00')) + '</div>' +
+          etk2.map(function (e) { return o.etkinlikDetay ? o.etkinlikDetay(e) : etkinlikDetayVarsayilan(e); }).join('') +
           liste2.map(function (c) { return o.detay ? o.detay(c) : varsayilanDetay(c); }).join('');
-        if (o.detaySonrasi) o.detaySonrasi(det, liste2);
+        if (o.detaySonrasi) o.detaySonrasi(det, liste2, etk2);
       }
       if (o.otomatikSec !== false) {
-        var hedef = harita[bugunG] ? bugunG : null;
+        var hedef = (harita[bugunG] || etkHarita[bugunG]) ? bugunG : null;
         if (hedef) gunSec(hedef);
       }
+    }
+
+    function etkinlikDetayVarsayilan(e) {
+      var kt = kat(e.kategori);
+      return '<div class="takvim-detay-sat etkinlik-sat">' +
+        '<span class="nisan ' + kt.sinif + '">' + kacir(kt.ad) + '</span>' +
+        '<span>' + (e.kilometre ? '\u2605 ' : '') + kacir(e.baslik) +
+          (e.saat ? ' · ' + kacir(e.saat) : '') + '</span>' +
+        (e.aciklama ? '<div style="flex:1 1 100%;font-size:12.5px;color:var(--soluk)">' + kacir(e.aciklama) + '</div>' : '') +
+        '</div>';
     }
 
     function varsayilanDetay(c) {
@@ -259,6 +332,33 @@
 
     ciz();
     return { ciz: ciz };
+  }
+
+  /**
+   * Kategori süzgeci şeritleri. Hangi takvimlerin görüneceğini seçtirir.
+   * Dönen nesnenin .acik(e) metodu bir kaydın gösterilip gösterilmeyeceğini söyler.
+   */
+  function KatSuzgec(kap, degisti) {
+    var kapali = {};
+    function ciz() {
+      if (!kap) return;
+      kap.innerHTML = KAT_SIRA.map(function (k) {
+        var t = ETK_KAT[k];
+        return '<button type="button" class="kat-chip ' + t.sinif +
+          (kapali[k] ? ' kapali' : '') + '" data-kat="' + k + '">' +
+          '<i class="nokta"></i>' + kacir(t.ad) + '</button>';
+      }).join('');
+      Array.prototype.forEach.call(kap.querySelectorAll('[data-kat]'), function (b) {
+        b.onclick = function () {
+          var k = b.getAttribute('data-kat');
+          kapali[k] = !kapali[k];
+          ciz();
+          if (degisti) degisti();
+        };
+      });
+    }
+    ciz();
+    return { ciz: ciz, acik: function (e) { return !kapali[e && e.kategori]; } };
   }
 
   /* ---------- Bildirim / modal / yükleniyor ---------- */
@@ -305,7 +405,9 @@
     yerelTarih: yerelTarih, yerelZaman: yerelZaman, yerelInput: yerelInput,
     kalanSure: kalanSure, bugunIso: bugunIso,
     DURUM_ETIKET: DURUM_ETIKET, ROL_ADI: ROL_ADI, ROL_SINIF: ROL_SINIF,
+    ETK_KAT: ETK_KAT, KAT_SIRA: KAT_SIRA, kat: kat,
+    gunAraligi: gunAraligi, etkinlikTarih: etkinlikTarih,
     yuzdeler: yuzdeler, yiginCubuk: yiginCubuk, yiginAciklama: yiginAciklama,
-    Takvim: Takvim, bildir: bildir, onayla: onayla, yukleniyor: yukleniyor, CFG: CFG
+    Takvim: Takvim, KatSuzgec: KatSuzgec, bildir: bildir, onayla: onayla, yukleniyor: yukleniyor, CFG: CFG
   };
 })();

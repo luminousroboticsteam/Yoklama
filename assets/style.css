@@ -360,3 +360,51 @@ tr.isaretsiz td:first-child{box-shadow:inset 3px 0 0 #f59e0b}
 /* ---------- Saat dilimi notu ---------- */
 .tz-not{font-size:12px;color:var(--soluk);margin-top:6px}
 .tz-not b{color:#344054}
+
+/* =========================================================
+   ETKİNLİKLER (sezon takvimi) — kaynak takvimin renk paleti
+   ========================================================= */
+.takvim-etkinlik.etk{font-weight:600;border-left:3px solid transparent;border-radius:4px}
+.takvim-etkinlik.etk.devam{opacity:.72}
+.te-yildiz{font-size:9px;vertical-align:1px}
+.ek-frc     {background:#e8f1f7;color:#14607f;border-left-color:#1C7FB0}
+.ek-vex     {background:#fdeee4;color:#9a3d12;border-left-color:#C2410C}
+.ek-hibe    {background:#f0ebfd;color:#5b21b6;border-left-color:#7C3AED}
+.ek-odul    {background:#faf1dd;color:#8a641f;border-left-color:#B8862B}
+.ek-etkinlik{background:#e6f3ec;color:#226b43;border-left-color:#2E8B57}
+.nisan.ek-frc,.nisan.ek-vex,.nisan.ek-hibe,.nisan.ek-odul,.nisan.ek-etkinlik{border-left:0}
+.kat-suzgec{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.kat-suzgec .kat-chip{
+  display:inline-flex;align-items:center;gap:7px;padding:6px 13px;border-radius:999px;
+  font:inherit;font-size:12.5px;font-weight:650;cursor:pointer;border:1px solid transparent;
+  user-select:none;transition:.12s;border-left-width:3px;border-left-style:solid
+}
+.kat-suzgec .kat-chip .nokta{background:currentColor;opacity:.85}
+.kat-suzgec .kat-chip:hover{filter:brightness(.97)}
+.kat-suzgec .kat-chip.kapali{
+  background:#f1f3f6 !important;color:#98a3b5 !important;
+  border-left-color:#cbd3de !important;text-decoration:line-through
+}
+.etkinlik-sat{border-left:3px solid var(--cizgi)}
+.etkinlik-rozet{
+  display:inline-block;padding:2px 8px;border-radius:999px;font-size:11px;font-weight:700;
+  letter-spacing:.04em;text-transform:uppercase;background:#eef0f4;color:#525c70
+}
+.kategori-secici{display:flex;gap:7px;flex-wrap:wrap}
+.kategori-secici label{
+  display:flex;align-items:center;gap:6px;padding:7px 13px;border:1px solid var(--cizgi);
+  border-radius:999px;font-size:13px;cursor:pointer;background:#fff;font-weight:600
+}
+.kategori-secici input{width:auto;margin:0}
+.kategori-secici label:has(input:checked){border-color:currentColor;box-shadow:inset 0 0 0 1px currentColor}
+
+/* Tablo satırındaki işlem düğmeleri: dar ekranda alt alta kaysın */
+.satir-islem{display:flex;flex-wrap:wrap;gap:6px;justify-content:flex-end;align-items:center}
+.satir-islem .btn{white-space:nowrap}
+.tatil-sat input[type=date]{min-width:150px}
+
+/* Tatil günleri: çalışma üretilmeyen günler soluk ve çizgili görünür */
+.takvim-hucre.tatil{
+  background:repeating-linear-gradient(135deg,#f6f7f9,#f6f7f9 6px,#eef0f4 6px,#eef0f4 12px)
+}
+.takvim-hucre.tatil .gun-no{color:#9aa4b4}

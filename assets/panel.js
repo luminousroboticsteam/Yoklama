@@ -7,7 +7,7 @@
   var oturum = LX.Oturum.gerek(['admin', 'yonetici', 'kaptan']);
   if (!oturum) return;
 
-  var D = null, seciliCalisma = null, program = [], takvim = null;
+  var D = null, seciliCalisma = null, program = [], takvim = null, katSuzgec = null;
 
   /* ---------- Sekmeler ---------- */
   el('sekmeler').addEventListener('click', function (ev) {
@@ -48,6 +48,7 @@
 
     document.querySelectorAll('.sekme[data-yetki]').forEach(function (s) { s.hidden = !Y[s.dataset.yetki]; });
     el('linkKatilimim').hidden = !Y.kendiKatilimi;
+    el('kartEtkinlikEkle').hidden = !Y.etkinlikYonetebilir;
     el('kartTakimAyar').hidden = !Y.ayarDegistirebilir;
 
     if (Y.mazeretKararVerebilir) {
@@ -67,8 +68,24 @@
   /* ================= TAKVİM ================= */
   function cizTakvim() {
     var kap = el('takvimKap');
+    if (!katSuzgec) {
+      katSuzgec = LX.KatSuzgec(el('katSuzgec'), function () { if (takvim) takvim.ciz(); });
+    }
     takvim = LX.Takvim(kap, D.calismalar, {
+      etkinlikler: D.sezon || [],
+      suzgec: function (e) { return katSuzgec.acik(e); },
+      tatiller: D.tatiller || [],
       sinif: function (c) { return c.gecti ? '' : 'te-bekliyor'; },
+      etkinlikDetay: function (e) {
+        var kat = LX.kat(e.kategori);
+        return '<div class="takvim-detay-sat etkinlik-sat" data-eid="' + kacir(e.id) + '">' +
+          '<span class="nisan ' + kat.sinif + '">' + kacir(kat.ad) + '</span>' +
+          '<span>' + (e.kilometre ? '★ ' : '') + kacir(e.baslik) + (e.saat ? ' · ' + kacir(e.saat) : '') + '</span>' +
+          '<div class="sagda">' +
+            (D.yetkiler.yoklamaAlabilir && e.yoklamaAcilabilir ? '<button class="btn btn-k" data-ei="cevir">Yoklama aç</button>' : '') +
+            (D.yetkiler.etkinlikYonetebilir ? '<button class="btn btn-k btn-tehlike" data-ei="sil">Sil</button>' : '') +
+          '</div></div>';
+      },
       detay: function (c) {
         return '<div class="takvim-detay-sat" data-cid="' + kacir(c.id) + '">' +
           '<b>' + kacir(LX.yerelSaat(c.basISO) + ' – ' + LX.yerelSaat(c.bitISO)) + '</b>' +
@@ -81,9 +98,10 @@
             '<button class="btn btn-k btn-tehlike" data-i="sil">Sil</button>' +
           '</div></div>';
       },
-      detaySonrasi: function (det) { bagCalismaDugmeleri(det); }
+      detaySonrasi: function (det) { bagCalismaDugmeleri(det); bagEtkinlikDugmeleri(det); }
     });
     cizCalismaListe();
+    cizEtkinlikListe();
   }
 
   function cizCalismaListe() {
@@ -125,6 +143,123 @@
       });
     });
   }
+
+  function cizEtkinlikListe() {
+    var kap = el('etkinlikListe');
+    var liste = (D.sezon || []);
+    if (!liste.length) {
+      kap.innerHTML = bosDurum('🗓️', 'Sezon takvimi boş. Apps Script\'te sezonTakvimiIceAktar() ile FRC takvimini içeri aktarabilir, diğerlerini buradan ekleyebilirsin.');
+      return;
+    }
+    var bugun = D.bugun || LX.bugunIso();
+    var yaklasan = liste.filter(function (e) { return !e.gecti; });
+    var gecmis = liste.filter(function (e) { return e.gecti; }).reverse().slice(0, 10);
+
+    function sat(e) {
+      var kat = LX.kat(e.kategori);
+      return '<div class="calisma-sat" data-eid="' + kacir(e.id) + '">' +
+        '<div class="tarih"><b>' + kacir(LX.etkinlikTarih(e)) + '</b><span>' +
+          (e.kilometre ? '★ ' : '') + kacir(e.baslik) + (e.aciklama ? ' · ' + kacir(e.aciklama) : '') + '</span></div>' +
+        '<div class="saat">' + kacir(e.saat || '') + '</div>' +
+        '<div class="sagda">' +
+          '<span class="nisan ' + kat.sinif + '">' + kacir(kat.ad) + '</span>' +
+          (e.gecti ? '<span class="nisan ok-bos">geçti</span>' : '') +
+          (D.yetkiler.yoklamaAlabilir && !e.gecti && e.yoklamaAcilabilir ? '<button class="btn btn-k" data-ei="cevir">Yoklama aç</button>' : '') +
+          (D.yetkiler.etkinlikYonetebilir ? '<button class="btn btn-k btn-tehlike" data-ei="sil">Sil</button>' : '') +
+        '</div></div>';
+    }
+
+    kap.innerHTML =
+      (yaklasan.length ? '<div class="liste-kart">' + yaklasan.map(sat).join('') + '</div>' :
+        '<div class="kart"><div class="bos-durum"><p>Yaklaşan takvim kaydı yok.</p></div></div>') +
+      (gecmis.length ? '<div class="baslik-satiri" style="margin-top:18px"><div><h2 style="font-size:15px;color:var(--soluk)">Geçmiş kayıtlar</h2></div></div>' +
+        '<div class="liste-kart">' + gecmis.map(sat).join('') + '</div>' : '');
+    bagEtkinlikDugmeleri(kap);
+  }
+
+  function bagEtkinlikDugmeleri(kap) {
+    kap.querySelectorAll('[data-eid]').forEach(function (sat) {
+      sat.querySelectorAll('button[data-ei]').forEach(function (b) {
+        b.onclick = function (ev) {
+          ev.stopPropagation();
+          var e = (D.sezon || []).filter(function (x) { return x.id === sat.dataset.eid; })[0];
+          if (!e) return;
+          if (b.dataset.ei === 'sil') {
+            LX.onayla('Takvim kaydını sil', '"' + e.baslik + '" takvimden kaldırılacak.', true)
+              .then(function (ok) { if (ok) islem('sezon.sil', { kayitId: e.id }); });
+          } else {
+            etkinlikCevir(e);
+          }
+        };
+      });
+    });
+  }
+
+  /** Etkinlik kaydı için yoklama açarken saat sorulur. */
+  function etkinlikCevir(e) {
+    var saat = prompt('"' + e.baslik + '" için çalışma saatleri\n\nBaşlangıç-bitiş, örnek: 16:30-17:30', '16:30-17:30');
+    if (!saat) return;
+    var p = String(saat).split('-');
+    if (p.length !== 2) { bildir('Saati 16:30-17:30 biçiminde yaz.', 'hata'); return; }
+    var tarih = e.baslangic;
+    if (e.bitis && e.bitis !== e.baslangic) {
+      tarih = prompt('Bu etkinlik ' + e.baslangic + ' – ' + e.bitis + ' arası sürüyor.\nHangi gün için çalışma açılsın? (YYYY-AA-GG)', e.baslangic);
+      if (!tarih) return;
+    }
+    islem('sezon.yoklamaAc', { kayitId: e.id, tarih: tarih.trim(),
+      baslangic: p[0].trim(), bitis: p[1].trim() });
+  }
+
+  // "Yoklama da aç" seçeneği yalnızca Etkinlik kategorisinde görünür
+  document.querySelectorAll('input[name=eekat]').forEach(function (r) {
+    r.addEventListener('change', function () {
+      var etk = r.value === 'etkinlik' && r.checked;
+      el('eeYoklamaAlan').hidden = !etk;
+      if (!etk) el('eeYoklama').checked = false;
+    });
+  });
+
+  /** "16:30–17:30" / "16:30" gibi metinden başlangıç-bitiş çıkarır. */
+  function saatAyikla(metin) {
+    var m = String(metin || '').match(/(\d{1,2}:\d{2})\D+(\d{1,2}:\d{2})/);
+    if (m) return [m[1].padStart(5, '0'), m[2].padStart(5, '0')];
+    var t = String(metin || '').match(/(\d{1,2}:\d{2})/);
+    if (t) {
+      var bas = t[1].padStart(5, '0');
+      var sa = Number(bas.slice(0, 2)) + 1;
+      return [bas, String(sa).padStart(2, '0') + bas.slice(2)];
+    }
+    return ['16:30', '17:30'];
+  }
+
+  el('formEtkinlikEkle').onsubmit = function (ev) {
+    ev.preventDefault();
+    var kat = document.querySelector('input[name=eekat]:checked');
+    var yoklamaIster = el('eeYoklama').checked && kat && kat.value === 'etkinlik';
+    var eBas = el('eeBas').value, eSaat = el('eeSaat').value;
+    var b = el('eeBtn'); b.disabled = true;
+    api('sezon.ekle', {
+      baslik: el('eeBaslik').value, kategori: kat ? kat.value : 'etkinlik',
+      baslangic: el('eeBas').value, bitis: el('eeBit').value || el('eeBas').value,
+      saat: el('eeSaat').value, aciklama: el('eeAciklama').value,
+      kilometre: el('eeKilometre').checked
+    }).then(function (r) {
+      if (!yoklamaIster || !r.id) { bildir(r.mesaj, 'iyi'); return r; }
+      var sa = saatAyikla(eSaat);
+      return api('sezon.yoklamaAc', { kayitId: r.id, tarih: eBas, baslangic: sa[0], bitis: sa[1] })
+        .then(function () {
+          bildir(r.mesaj + ' · yoklama açıldı (' + sa[0] + '–' + sa[1] + ')', 'iyi');
+          return r;
+        })
+        .catch(function (e) { bildir(r.mesaj + ' — ama yoklama açılamadı: ' + e.message, 'hata'); return r; });
+    }).then(function () {
+      ['eeBaslik', 'eeSaat', 'eeAciklama', 'eeBit'].forEach(function (i) { el(i).value = ''; });
+      el('eeKilometre').checked = false;
+      el('eeYoklama').checked = false;
+      return yukle();
+    }).catch(function (e) { bildir(e.message, 'hata'); })
+      .then(function () { b.disabled = false; });
+  };
 
   function cizProgramOzet() {
     el('programOzetKutu').innerHTML = program.length
@@ -377,13 +512,13 @@
               '<div style="font-size:11.5px;color:var(--soluk);margin-top:4px">' + u.ist.toplam + ' çalışma</div></td>' +
             '<td style="font-size:12.5px"><b>' + kacir(u.kullanici_adi || '—') + '</b>' +
               '<div style="color:var(--soluk)">' + (kacir(u.eposta) || 'e-posta yok') + '</div></td>' +
-            '<td class="sag" style="white-space:nowrap">' +
+            '<td class="sag"><div class="satir-islem">' +
               (u.kaynak === 'kaptan' ? '<span style="font-size:12px;color:var(--soluk)">yetkili hesabı</span>' :
                 '<button class="btn btn-k" data-i="sifre">Şifre</button> ' +
                 '<button class="btn btn-k" data-i="eposta">E-posta</button> ' +
                 '<button class="btn btn-k" data-i="aktif">' + (u.aktif ? 'Pasifleştir' : 'Aktifleştir') + '</button> ' +
                 '<button class="btn btn-k btn-tehlike" data-i="sil">Sil</button>') +
-            '</td></tr>';
+            '</div></td></tr>';
         }).join('') + '</tbody></table></div>'
       : bosDurum('👥', 'Henüz üye yok.');
 
@@ -427,6 +562,7 @@
   el('yeRol').addEventListener('change', function () {
     el('yeTakipAlan').hidden = el('yeRol').value !== 'kaptan';
   });
+  el('eeBas').value = LX.bugunIso();
 
   function cizYetkililer() {
     el('yetkiliTablo').innerHTML = '<div class="tablo-sar"><table><thead><tr>' +
@@ -435,18 +571,24 @@
       D.yetkililer.map(function (y) {
         return '<tr data-id="' + kacir(y.id) + '">' +
           '<td class="ad-hucre">' + kacir(y.tamAd) + (y.kendisi ? ' <span class="nisan ok-bekliyor">sen</span>' : '') +
-            (y.rol === 'kaptan' && y.uyeTakibi ? '<div style="font-size:11.5px;color:var(--soluk);font-weight:400">katılım takibi açık</div>' : '') + '</td>' +
+            (y.rol === 'kaptan' && (y.uyeTakibi || y.etkinlikYetkisi || y.mazeretYetkisi)
+              ? '<div style="font-size:11.5px;color:var(--soluk);font-weight:400">' +
+                [y.uyeTakibi ? 'katılım takibi' : '', y.etkinlikYetkisi ? 'etkinlik izni' : '',
+                 y.mazeretYetkisi ? 'mazeret onayı' : ''].filter(Boolean).join(' · ') + ' açık</div>'
+              : '') + '</td>' +
           '<td style="font-size:12.5px"><b>' + kacir(y.kullanici_adi || '—') + '</b><div style="color:var(--soluk)">' + kacir(y.eposta) + '</div></td>' +
           '<td class="ortala"><span class="nisan ' + (LX.ROL_SINIF[y.rol] || '') + '">' + kacir(y.rolAdi) + '</span></td>' +
           '<td class="ortala"><span class="nisan ' + (y.aktif ? 'ok-var' : 'ok-pasif') + '">' + (y.aktif ? 'aktif' : 'pasif') + '</span></td>' +
-          '<td class="sag" style="white-space:nowrap">' +
+          '<td class="sag"><div class="satir-islem">' +
             '<button class="btn btn-k" data-i="sifre">Şifre</button> ' +
             (y.kendisi ? '' :
               '<button class="btn btn-k" data-i="gorev">Görev</button> ' +
-              (y.rol === 'kaptan' ? '<button class="btn btn-k" data-i="takip">' + (y.uyeTakibi ? 'Takibi kapat' : 'Takibi aç') + '</button> ' : '') +
+              (y.rol === 'kaptan' ? '<button class="btn btn-k" data-i="takip">Katılım ' + (y.uyeTakibi ? 'kapat' : 'aç') + '</button> ' +
+                '<button class="btn btn-k" data-i="etkinlik">Etkinlik ' + (y.etkinlikYetkisi ? 'kapat' : 'aç') + '</button> ' +
+                '<button class="btn btn-k" data-i="mazeret">Mazeret ' + (y.mazeretYetkisi ? 'kapat' : 'aç') + '</button> ' : '') +
               '<button class="btn btn-k" data-i="aktif">' + (y.aktif ? 'Pasifleştir' : 'Aktifleştir') + '</button> ' +
               '<button class="btn btn-k btn-tehlike" data-i="sil">Çıkar</button>') +
-          '</td></tr>';
+          '</div></td></tr>';
       }).join('') + '</tbody></table></div>';
 
     el('yetkiliTablo').querySelectorAll('tr[data-id]').forEach(function (tr) {
@@ -465,6 +607,10 @@
           islem('admin.yetkiliGuncelle', { yetkiliId: y.id, rol: r });
         } else if (b.dataset.i === 'takip') {
           islem('admin.yetkiliGuncelle', { yetkiliId: y.id, uyeTakibi: !y.uyeTakibi });
+        } else if (b.dataset.i === 'etkinlik') {
+          islem('admin.yetkiliGuncelle', { yetkiliId: y.id, etkinlikYetkisi: !y.etkinlikYetkisi });
+        } else if (i === 'mazeret') {
+          islem('admin.yetkiliGuncelle', { yetkiliId: y.id, mazeretYetkisi: !y.mazeretYetkisi });
         } else if (b.dataset.i === 'aktif') {
           islem('admin.yetkiliGuncelle', { yetkiliId: y.id, aktif: !y.aktif });
         } else {
@@ -480,11 +626,13 @@
     var b = el('yeBtn'); b.disabled = true;
     api('admin.yetkiliEkle', {
       ad: el('yeAd').value, soyad: el('yeSoyad').value, eposta: el('yeEposta').value,
-      sifre: el('yeSifre').value, rol: el('yeRol').value, uyeTakibi: el('yeTakip').checked
+      sifre: el('yeSifre').value, rol: el('yeRol').value,
+      uyeTakibi: el('yeTakip').checked, etkinlikYetkisi: el('yeEtkinlik').checked,
+      mazeretYetkisi: el('yeMazeret').checked
     }).then(function (r) {
       bildir(r.mesaj, 'iyi');
       ['yeAd', 'yeSoyad', 'yeEposta', 'yeSifre'].forEach(function (i) { el(i).value = ''; });
-      el('yeTakip').checked = false;
+      el('yeTakip').checked = false; el('yeEtkinlik').checked = false; el('yeMazeret').checked = false;
       return yukle();
     }).catch(function (e) { bildir(e.message, 'hata'); })
       .then(function () { b.disabled = false; });
@@ -517,6 +665,22 @@
   function cizProgramSatirlar(l) {
     el('programSatirlar').innerHTML = l.map(programSatir).join('');
     bagProgram();
+    var t = (D.tatiller || []).slice();
+    el('tatilSatirlar').innerHTML = t.length ? t.map(tatilSatir).join('')
+      : '<p class="yardim">Tatil tanımlı değil — hiçbir gün atlanmaz.</p>';
+    bagTatil();
+  }
+  function tatilSatir(t) {
+    return '<div class="program-sat tatil-sat">' +
+      '<label class="alan"><span>Başlangıç</span><input type="date" data-f="bas" value="' + kacir(t.bas || '') + '"></label>' +
+      '<label class="alan"><span>Bitiş</span><input type="date" data-f="bit" value="' + kacir(t.bit || t.bas || '') + '"></label>' +
+      '<label class="alan" style="flex:2"><span>Adı</span><input type="text" data-f="ad" value="' + kacir(t.ad || '') + '" placeholder="Yarıyıl tatili"></label>' +
+      '<button type="button" class="btn btn-k btn-tehlike" data-sil="1" style="margin-bottom:1px">Kaldır</button></div>';
+  }
+  function bagTatil() {
+    el('tatilSatirlar').querySelectorAll('button[data-sil]').forEach(function (b) {
+      b.onclick = function () { b.closest('.tatil-sat').remove(); };
+    });
   }
   function programSatir(p) {
     return '<div class="program-sat">' +
@@ -534,6 +698,12 @@
       b.onclick = function () { b.closest('.program-sat').remove(); };
     });
   }
+  el('btnTatilEkle').onclick = function () {
+    var y = el('tatilSatirlar');
+    if (!y.querySelector('.tatil-sat')) y.innerHTML = '';
+    y.insertAdjacentHTML('beforeend', tatilSatir({ bas: '', bit: '', ad: '' }));
+    bagTatil();
+  };
   el('btnProgramEkle').onclick = function () {
     el('programSatirlar').insertAdjacentHTML('beforeend',
       programSatir({ gun: 1, baslangic: '16:30', bitis: '17:30', baslik: 'Takım Çalışması' }));
@@ -549,10 +719,20 @@
                 bitis: s.querySelector('[data-f=bitis]').value,
                 baslik: s.querySelector('[data-f=baslik]').value || 'Takım Çalışması' });
     });
+    var tat = [], tatHata = '';
+    el('tatilSatirlar').querySelectorAll('.tatil-sat').forEach(function (s) {
+      var bas = s.querySelector('[data-f=bas]').value;
+      var bit = s.querySelector('[data-f=bit]').value || bas;
+      var ad = s.querySelector('[data-f=ad]').value.trim();
+      if (!bas) { tatHata = 'Her tatilin başlangıç tarihi olmalı.'; return; }
+      if (bit < bas) { tatHata = '"' + (ad || bas) + '" tatilinin bitişi başlangıcından önce.'; return; }
+      tat.push({ bas: bas, bit: bit, ad: ad || 'Tatil' });
+    });
+    if (tatHata) { bildir(tatHata, 'hata'); return; }
     var b = el('ayBtn'); b.disabled = true;
     api('admin.ayarKaydet', { takim_adi: el('ayTakim').value,
       mazeret_pencere_saat: Number(el('ayPencere').value),
-      site_adresi: el('aySite').value, program: pr })
+      site_adresi: el('aySite').value, program: pr, tatiller: tat })
       .then(function (r) { bildir(r.mesaj, 'iyi'); return yukle(); })
       .catch(function (e) { bildir(e.message, 'hata'); })
       .then(function () { b.disabled = false; });

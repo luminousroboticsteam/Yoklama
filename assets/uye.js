@@ -6,7 +6,7 @@
   var el = LX.el, api = LX.api, kacir = LX.kacir, bildir = LX.bildir;
   var oturum = LX.Oturum.gerek(['uye', 'kaptan']);
   if (!oturum) return;
-  var D = null;
+  var D = null, takvim = null, katSuzgec = null;
 
   el('sekmeler').addEventListener('click', function (ev) {
     var b = ev.target.closest('button.sekme');
@@ -53,7 +53,13 @@
 
   /* ---------- Takvim ---------- */
   function cizTakvim() {
-    LX.Takvim(el('takvimKap'), D.tumCalismalar, {
+    if (!katSuzgec) {
+      katSuzgec = LX.KatSuzgec(el('katSuzgec'), function () { if (takvim) takvim.ciz(); });
+    }
+    takvim = LX.Takvim(el('takvimKap'), D.tumCalismalar, {
+      etkinlikler: D.sezon || [],
+      suzgec: function (e) { return katSuzgec.acik(e); },
+      tatiller: D.tatiller || [],
       sinif: function (c) {
         if (!c.gecti) return 'te-bekliyor';
         return { var: 'te-var', yok: 'te-yok', mazeretli: 'te-maz' }[c.durum] || '';
@@ -82,17 +88,34 @@
       }
     });
 
-    el('yaklasanListe').innerHTML = D.yaklasan.length
-      ? '<div class="liste-kart">' + D.yaklasan.slice(0, 15).map(function (c) {
+    // Çalışmalar ve sezon takvimi tek listede, tarihe göre sıralı
+    var karisik = D.yaklasan.map(function (c) {
+      return { tur: 'calisma', sira: LX.yerelGun(c.basISO) + ' ' + LX.yerelSaat(c.basISO), v: c };
+    }).concat((D.sezon || []).filter(function (e) { return !e.gecti; }).map(function (e) {
+      return { tur: 'etkinlik', sira: e.baslangic + ' 00:00', v: e };
+    })).sort(function (a, b) { return a.sira.localeCompare(b.sira); }).slice(0, 14);
+
+    el('yaklasanListe').innerHTML = karisik.length
+      ? '<div class="liste-kart">' + karisik.map(function (x) {
+          if (x.tur === 'calisma') {
+            var c = x.v;
+            return '<div class="calisma-sat">' +
+              '<div class="tarih"><b>' + kacir(LX.yerelTarih(c.basISO)) + '</b><span>' + kacir(c.baslik) +
+                (c.aciklama ? ' · ' + kacir(c.aciklama) : '') + '</span></div>' +
+              '<div class="saat">' + kacir(LX.yerelSaat(c.basISO) + ' – ' + LX.yerelSaat(c.bitISO)) + '</div>' +
+              '<div class="sagda"><span class="nisan ok-bekliyor">çalışma</span>' + mazeretNisan(c.mazeret) +
+                (c.mazeretVerilebilir ? '<span class="nisan ok-maz">mazeret bildirilebilir</span>' : '') +
+              '</div></div>';
+          }
+          var e = x.v, kat = LX.kat(e.kategori);
           return '<div class="calisma-sat">' +
-            '<div class="tarih"><b>' + kacir(LX.yerelTarih(c.basISO)) + '</b><span>' + kacir(c.baslik) +
-              (c.aciklama ? ' · ' + kacir(c.aciklama) : '') + '</span></div>' +
-            '<div class="saat">' + kacir(LX.yerelSaat(c.basISO) + ' – ' + LX.yerelSaat(c.bitISO)) + '</div>' +
-            '<div class="sagda">' + mazeretNisan(c.mazeret) +
-              (c.mazeretVerilebilir ? '<span class="nisan ok-bekliyor">mazeret bildirilebilir</span>' : '') +
-            '</div></div>';
+            '<div class="tarih"><b>' + kacir(LX.etkinlikTarih(e)) + '</b><span>' +
+              (e.kilometre ? '★ ' : '') + kacir(e.baslik) + (e.aciklama ? ' · ' + kacir(e.aciklama) : '') + '</span></div>' +
+            '<div class="saat">' + kacir(e.saat || '') + '</div>' +
+            '<div class="sagda"><span class="etkinlik-rozet">takvim</span>' +
+              '<span class="nisan ' + kat.sinif + '">' + kacir(kat.ad) + '</span></div></div>';
         }).join('') + '</div>'
-      : bosDurum('📅', 'Planlanmış yaklaşan çalışma yok.');
+      : bosDurum('📅', 'Planlanmış yaklaşan çalışma veya etkinlik yok.');
 
     el('programOzet').innerHTML = D.program.length
       ? D.program.map(function (p) {

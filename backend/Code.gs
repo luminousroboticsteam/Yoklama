@@ -1,6 +1,6 @@
 /*************************************************************
  *  LUMINOUS ROBOTİK TAKIMI — YOKLAMA & MAZERET SİSTEMİ
- *  Google Apps Script arka ucu (backend)  —  sürüm 3.2
+ *  Google Apps Script arka ucu (backend)  —  sürüm 3.3
  *
  *  YETKİ KADEMELERİ
  *   • ADMIN    (mentor)         : Her şeyi yapar. Yetkilileri sadece admin atar.
@@ -652,7 +652,7 @@ function doGet(e) {
   var p = (e && e.parameter) || {};
   if (p.action === 'karar') return kararSayfasi(p);
   if (p.action === 'ping') {
-    return ContentService.createTextOutput(JSON.stringify({ ok: true, veri: { takim: ayarOku('takim_adi'), surum: '3.2' } }))
+    return ContentService.createTextOutput(JSON.stringify({ ok: true, veri: { takim: ayarOku('takim_adi'), surum: '3.3' } }))
       .setMimeType(ContentService.MimeType.JSON);
   }
   return HtmlService.createHtmlOutput(
@@ -1884,6 +1884,8 @@ function uyePanel(d) {
              durum: c.gecti ? yoklamaDurumu(c.id, k.id, yoklamalar, mazeretler) : null,
              mazeret: m ? { id: String(m.id), gerekce: m.gerekce, durum: String(m.durum), gonderim: String(m.gonderim) } : null,
              mazeretSon: c.mazeretSon, mazeretAcik: c.mazeretAcik,
+             // Arayüz saatleri tarayıcının saat dilimine bu alanlardan çevirir
+             basISO: c.basISO, bitISO: c.bitISO, mazeretSonISO: c.mazeretSonISO,
              mazeretVerilebilir: c.mazeretAcik && !m && !isaretliVar,
              geriCekilebilir: !!(m && String(m.durum) === MAZERET_DURUM.BEKLIYOR && c.mazeretAcik) };
   });

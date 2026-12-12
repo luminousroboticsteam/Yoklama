@@ -24,6 +24,7 @@
     </div>
     <div id="hataKutu" class="uyari hata" hidden></div>
 
+    <div id="girisBolum">
     <form class="giris-form" id="formGiris">
       <label class="alan">
         <span>E-posta veya kullanıcı adı</span>
@@ -36,6 +37,72 @@
       <button type="submit" class="btn btn-ana btn-tam" id="girisBtn">Giriş yap</button>
       <div class="yardim">Giriş bilgilerini bilmiyorsan yöneticinden isteyebilirsin.</div>
     </form>
+    <div id="kayitLinkSatir" hidden>
+      <div class="ayirici"><span>veya</span></div>
+      <button type="button" class="btn btn-koyu btn-tam" id="kayitAcBtn">Hesap oluştur</button>
+      <div class="yardim" style="text-align:center;margin-top:8px">Takımdaysan takım koduyla kendi hesabını açabilirsin.</div>
+    </div>
+    </div>
+    <div id="kayitBolum" hidden>
+      <div id="hataKayit" class="uyari hata" hidden></div>
+    <div id="basariKutu" hidden>
+      <div class="uyari iyi">
+        <b>Hesabın oluşturuldu.</b>
+        <p style="margin:8px 0 0">Kullanıcı adın: <b id="yeniKa"></b></p>
+      </div>
+      <a href="index.html" class="btn btn-ana btn-tam" style="margin-top:16px">Giriş sayfasına git</a>
+    </div>
+
+    <form class="giris-form" id="formKayit">
+      <p class="ipucu" style="margin-top:0">
+        Bilgilerini gir, hesabın anında açılır.
+      </p>
+
+      <label class="alan">
+        <span>Takım kodu *</span>
+        <input type="text" id="kKod" required autocomplete="off" placeholder="Takım kodu">
+      </label>
+
+      <div class="form-izgara k2">
+        <label class="alan"><span>Ad *</span><input type="text" id="kAd" required autocomplete="given-name"></label>
+        <label class="alan"><span>Soyad *</span><input type="text" id="kSoyad" required autocomplete="family-name"></label>
+      </div>
+
+      <label class="alan">
+        <span>Kullanıcı adı *</span>
+        <input type="text" id="kKa" required autocomplete="username">
+        <div class="yardim">Girişte bunu kullanacaksın. Küçük harf, rakam, nokta, tire ve alt çizgi; 3-24 karakter.</div>
+      </label>
+
+      <label class="alan">
+        <span>Şifre *</span>
+        <input type="password" id="kSifre" required autocomplete="new-password" minlength="6">
+        <div class="yardim">En az 6 karakter. Kimse göremez, şifrelenerek saklanır.</div>
+      </label>
+      <label class="alan">
+        <span>Şifre (tekrar) *</span>
+        <input type="password" id="kSifre2" required autocomplete="new-password" minlength="6">
+      </label>
+
+      <label class="alan">
+        <span>E-posta adresin <span style="font-weight:400;color:var(--soluk)">(isteğe bağlı)</span></span>
+        <input type="email" id="kEposta" autocomplete="email" placeholder="ornek@mail.com">
+      </label>
+
+      <div class="uyari bilgi" style="margin-top:4px">
+        <b>E-posta bırakmanı neden öneriyoruz?</b>
+        <p style="margin:6px 0 0">
+          Takvime <b>yeni bir çalışma</b> veya <b>yeni bir etkinlik</b> eklendiğinde
+          sana anında bildirim maili gider. Böylece çalışma gününü veya son tarihi
+          kaçırmazsın. Mazeretin onaylandığında ya da reddedildiğinde de haber alırsın.
+          E-posta bırakmazsan sistemi kullanabilirsin ama bu bildirimleri alamazsın.
+        </p>
+      </div>
+
+      <button type="submit" class="btn btn-ana btn-tam" id="kBtn">Hesabımı oluştur</button>
+      <div class="yardim" style="text-align:center">Zaten hesabın var mı? <a href="#" id="kGeri"><b>Giriş yap</b></a></div>
+    </form>
+    </div>
   </div>
 
   <p class="giris-alt">
@@ -51,6 +118,7 @@
 <div id="bildirimler"></div>
 <script src="assets/config.js"></script>
 <script src="assets/api.js"></script>
+<script src="assets/kayit.js"></script>
 <script>
 (function(){
   'use strict';
@@ -63,6 +131,7 @@
   if(LX.CFG.TAKIM_ADI) el('takimAdi').textContent=LX.CFG.TAKIM_ADI;
 
   function hata(m){ var h=el('hataKutu'); h.textContent=m||''; h.hidden=!m; }
+
 
   el('formGiris').onsubmit=function(ev){
     ev.preventDefault(); hata('');

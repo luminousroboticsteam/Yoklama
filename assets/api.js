@@ -136,9 +136,11 @@
     vex:      { ad: 'VEX',      sinif: 'ek-vex',      yoklama: false },
     hibe:     { ad: 'Hibe',     sinif: 'ek-hibe',     yoklama: false },
     odul:     { ad: 'Ödül',     sinif: 'ek-odul',     yoklama: false },
-    etkinlik: { ad: 'Etkinlik', sinif: 'ek-etkinlik', yoklama: true  }
+    etkinlik: { ad: 'Etkinlik', sinif: 'ek-etkinlik', yoklama: true  },
+    gorev:    { ad: 'Görev',    sinif: 'ek-gorev',    yoklama: true  },
+    ozel:     { ad: 'Özel gün', sinif: 'ek-ozel',     yoklama: false }
   };
-  var KAT_SIRA = ['frc', 'vex', 'hibe', 'odul', 'etkinlik'];
+  var KAT_SIRA = ['frc', 'vex', 'hibe', 'odul', 'etkinlik', 'gorev', 'ozel'];
   function kat(k) { return ETK_KAT[k] || ETK_KAT.etkinlik; }
   /** 'YYYY-MM-DD' aralığındaki tüm günleri dizi olarak verir. */
   function gunAraligi(bas, bit) {

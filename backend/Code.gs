@@ -1,6 +1,6 @@
 /*************************************************************
  *  LUMINOUS ROBOTİK TAKIMI — YOKLAMA & MAZERET SİSTEMİ
- *  Google Apps Script arka ucu (backend)  —  sürüm 2.5
+ *  Google Apps Script arka ucu (backend)  —  sürüm 3.1
  *
  *  YETKİ KADEMELERİ
  *   • ADMIN    (mentor)         : Her şeyi yapar. Yetkilileri sadece admin atar.
@@ -36,6 +36,7 @@ var VARSAYILAN_TATILLER = [
   { bas: '2027-01-25', bit: '2027-02-05', ad: 'Yarıyıl tatili' },
   { bas: '2027-03-08', bit: '2027-03-12', ad: '2. dönem ara tatili (Ramazan Bayramı)' },
   { bas: '2027-04-23', bit: '2027-04-23', ad: 'Ulusal Egemenlik ve Çocuk Bayramı' },
+  { bas: '2027-05-01', bit: '2027-05-01', ad: 'Emek ve Dayanışma Günü' },
   { bas: '2027-05-15', bit: '2027-05-19', ad: 'Kurban Bayramı' },
   { bas: '2027-06-26', bit: '2027-09-12', ad: 'Yaz tatili (okul kapalı)' }
 ];
@@ -76,7 +77,9 @@ var KATEGORI = {
   vex:      { ad: 'VEX',      yoklama: false },
   hibe:     { ad: 'Hibe',     yoklama: false },
   odul:     { ad: 'Ödül',     yoklama: false },
-  etkinlik: { ad: 'Etkinlik', yoklama: true  }
+  etkinlik: { ad: 'Etkinlik', yoklama: true  },
+  gorev:    { ad: 'Görev',    yoklama: true  },
+  ozel:     { ad: 'Özel gün', yoklama: false }
 };
 function kategoriAdi(k) { return (KATEGORI[k] || {}).ad || 'Etkinlik'; }
 function kategoriVar(k) { return !!KATEGORI[k]; }
@@ -110,6 +113,8 @@ function kurulumuYap() {
   ayarYaz('site_adresi', SETUP.SITE_ADRESI);
   if (!ayarOku('program')) ayarYaz('program', JSON.stringify(VARSAYILAN_PROGRAM));
   if (!ayarOku('tatiller')) ayarYaz('tatiller', JSON.stringify(VARSAYILAN_TATILLER));
+  if (!ayarOku('kayit_acik')) ayarYaz('kayit_acik', 'false');
+  if (!ayarOku('kayit_kodu')) ayarYaz('kayit_kodu', '');
 
   if (!satirlar(TABS.YETKILILER).filter(function (y) { return String(y.rol) === ROL.ADMIN; }).length) {
     var salt = Utilities.getUuid();
@@ -226,7 +231,7 @@ function guncellemeyiYap() {
       d.kullanici_adi = benzersizKullaniciAdi(kullaniciAdiUret(y.ad, y.soyad, y.eposta), kullanilan);
       kullanilan[d.kullanici_adi.toLowerCase()] = true;
     }
-    if (String(y.uye_takibi) === '') d.uye_takibi = 'false';
+    if (String(y.rol) === ROL.KAPTAN && String(y.uye_takibi) !== 'true') d.uye_takibi = 'true';
     if (String(y.etkinlik_yetkisi) === '') d.etkinlik_yetkisi = 'false';
     if (String(y.mazeret_yetkisi) === '') d.mazeret_yetkisi = 'false';
     if (String(y.aktif) === '') d.aktif = 'true';
@@ -256,6 +261,14 @@ function guncellemeyiYap() {
     sayac++;
   });
   rapor.push(sayac + ' çalışmaya mazeret son tarihi eklendi');
+
+  // Log sekmesi sınırsız büyümesin: son 2000 kayıt kalsın
+  var logSh = sheet_(TABS.LOG), logSon = logSh.getLastRow();
+  if (logSon > 2001) {
+    logSh.deleteRows(2, logSon - 2001);
+    onbellegiDusur(TABS.LOG);
+    rapor.push((logSon - 2001) + ' eski log satırı temizlendi');
+  }
 
   // Tatil listesi (MEB takvimi) — yoksa varsayılanı yaz
   if (!ayarOku('tatiller')) {
@@ -307,37 +320,72 @@ function adminSifresiniSifirla() {
 }
 
 // ====================== 4) YARDIMCILAR ======================
+var _ss = null, _shCache = {}, _satirCache = {};
 function ss_() {
+  if (_ss) return _ss;
   var id = PropertiesService.getScriptProperties().getProperty('SPREADSHEET_ID');
   if (!id) throw new Error('Kurulum yapılmamış. Önce kurulumuYap() çalıştır.');
-  return SpreadsheetApp.openById(id);
+  _ss = SpreadsheetApp.openById(id);
+  return _ss;
+}
+/** Yazma sonrası ilgili sekmenin okuma önbelleğini düşürür. */
+function onbellegiDusur(ad) {
+  if (ad) delete _satirCache[ad]; else _satirCache = {};
 }
 function sheet_(ad) {
+  if (_shCache[ad]) return _shCache[ad];
   var sh = ss_().getSheetByName(ad);
   if (!sh) throw new Error('Sekme yok: ' + ad + '. guncellemeyiYap() çalıştır.');
+  _shCache[ad] = sh;
   return sh;
 }
 function satirlar(ad) {
+  if (_satirCache[ad]) return _satirCache[ad];
   var sh = sheet_(ad), son = sh.getLastRow(), h = HEADERS[ad];
-  if (son < 2) return [];
+  if (son < 2) { _satirCache[ad] = []; return []; }
   var genislik = Math.min(h.length, sh.getMaxColumns());
   var veri = sh.getRange(2, 1, son - 1, genislik).getValues();
-  return veri.map(function (r, i) {
+  _satirCache[ad] = veri.map(function (r, i) {
     var o = { _satir: i + 2 };
     h.forEach(function (k, j) { o[k] = j < genislik ? r[j] : ''; });
     return o;
   }).filter(function (o) { return String(o[h[0]]).length > 0; });
+  return _satirCache[ad];
 }
-function ekle(ad, obj) {
-  var h = HEADERS[ad];
-  sheet_(ad).appendRow(h.map(function (k) { return obj[k] !== undefined ? obj[k] : ''; }));
-  return obj;
+function ekle(ad, obj) { ekleCoklu(ad, [obj]); return obj; }
+
+/** Birden çok satırı TEK yazma çağrısıyla ekler. Toplu üretim için şart. */
+function ekleCoklu(ad, nesneler) {
+  if (!nesneler || !nesneler.length) return 0;
+  var sh = sheet_(ad), h = HEADERS[ad];
+  var veri = nesneler.map(function (o) {
+    return h.map(function (k) { return o[k] !== undefined ? o[k] : ''; });
+  });
+  sh.getRange(sh.getLastRow() + 1, 1, veri.length, h.length).setValues(veri);
+  onbellegiDusur(ad);
+  return veri.length;
 }
 function guncelle(ad, satir, obj) {
   var sh = sheet_(ad), h = HEADERS[ad];
-  h.forEach(function (k, j) { if (obj[k] !== undefined) sh.getRange(satir, j + 1).setValue(obj[k]); });
+  var aralik = sh.getRange(satir, 1, 1, h.length);
+  var mevcut = aralik.getValues()[0];
+  var degisti = false;
+  h.forEach(function (k, j) {
+    if (obj[k] !== undefined && mevcut[j] !== obj[k]) { mevcut[j] = obj[k]; degisti = true; }
+  });
+  if (degisti) { aralik.setValues([mevcut]); onbellegiDusur(ad); }
 }
-function sil(ad, satir) { sheet_(ad).deleteRow(satir); }
+function sil(ad, satir) { sheet_(ad).deleteRow(satir); onbellegiDusur(ad); }
+
+/** Birden çok satırı siler. Sondan başa gider ki satır numaraları kaymasın. */
+function silCoklu(ad, satirlarDizi) {
+  if (!satirlarDizi || !satirlarDizi.length) return 0;
+  var sh = sheet_(ad);
+  satirlarDizi.slice().sort(function (a, b) { return b - a; })
+    .forEach(function (r) { sh.deleteRow(r); });
+  onbellegiDusur(ad);
+  return satirlarDizi.length;
+}
 
 function ayarOku(a) {
   var r = satirlar(TABS.AYARLAR).filter(function (x) { return x.anahtar === a; })[0];
@@ -353,18 +401,69 @@ function sifreHash(s, salt) {
   return Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, salt + '::' + s, Utilities.Charset.UTF_8)
     .map(function (b) { return ('0' + (b & 0xff).toString(16)).slice(-2); }).join('');
 }
-function tz() { return ayarOku('saat_dilimi') || SETUP.SAAT_DILIMI; }
+var _tz = null, _ofset = {};
+function tz() {
+  if (_tz === null) _tz = ayarOku('saat_dilimi') || SETUP.SAAT_DILIMI;
+  return _tz;
+}
+function iki(n) { return n < 10 ? '0' + n : '' + n; }
+/**
+ * Verilen günde takım saat diliminin UTC farkı (dakika). Gün başına bir kez
+ * hesaplanır. Eskiden her tarih dönüşümü ayrı bir Utilities.formatDate
+ * çağrısıydı; 100+ çalışmada bu yüzlerce pahalı çağrı demekti.
+ */
+function ofsetDk(gun) {
+  if (_ofset[gun] !== undefined) return _ofset[gun];
+  var z = Utilities.formatDate(new Date(gun + 'T12:00:00Z'), tz(), 'Z'); // örn +0300
+  var isaret = z.charAt(0) === '-' ? -1 : 1;
+  _ofset[gun] = isaret * (Number(z.substr(1, 2)) * 60 + Number(z.substr(3, 2)));
+  return _ofset[gun];
+}
+/**
+ * Takım saat diliminde yaz saati uygulaması var mı? Varsa hızlı yol kapanır,
+ * geçiş günlerinde yanlış saat üretmemek için Utilities.formatDate kullanılır.
+ * İstanbul 2016'dan beri sabit UTC+3 olduğu için hızlı yol açık kalır.
+ */
+var _yazSaati = null;
+function yazSaatiVar() {
+  if (_yazSaati === null) {
+    var y = new Date().getUTCFullYear();
+    _yazSaati = ofsetDk(y + '-01-15') !== ofsetDk(y + '-07-15');
+  }
+  return _yazSaati;
+}
+/** Date'i takım saatine kaydırır; sonrasında UTC okuyucuları yerel saati verir. */
+function yerel_(d) {
+  var g = d.getUTCFullYear() + '-' + iki(d.getUTCMonth() + 1) + '-' + iki(d.getUTCDate());
+  return new Date(d.getTime() + ofsetDk(g) * 60000);
+}
 function simdi() { return new Date(); }
-function zamanMetin(d) { return Utilities.formatDate(d, tz(), 'yyyy-MM-dd HH:mm'); }
-function tarihMetin(d) { return Utilities.formatDate(d, tz(), 'yyyy-MM-dd'); }
+function zamanMetin(d) {
+  if (yazSaatiVar()) return Utilities.formatDate(d, tz(), 'yyyy-MM-dd HH:mm');
+  var l = yerel_(d);
+  return l.getUTCFullYear() + '-' + iki(l.getUTCMonth() + 1) + '-' + iki(l.getUTCDate()) +
+         ' ' + iki(l.getUTCHours()) + ':' + iki(l.getUTCMinutes());
+}
+function tarihMetin(d) {
+  if (yazSaatiVar()) return Utilities.formatDate(d, tz(), 'yyyy-MM-dd');
+  var l = yerel_(d);
+  return l.getUTCFullYear() + '-' + iki(l.getUTCMonth() + 1) + '-' + iki(l.getUTCDate());
+}
 function gunduzTarih(v) { return Object.prototype.toString.call(v) === '[object Date]' ? tarihMetin(v) : String(v).slice(0, 10); }
 function saatMetin(v) {
-  return Object.prototype.toString.call(v) === '[object Date]'
-    ? Utilities.formatDate(v, tz(), 'HH:mm') : String(v).slice(0, 5);
+  if (Object.prototype.toString.call(v) !== '[object Date]') return String(v).slice(0, 5);
+  if (yazSaatiVar()) return Utilities.formatDate(v, tz(), 'HH:mm');
+  var l = yerel_(v);
+  return iki(l.getUTCHours()) + ':' + iki(l.getUTCMinutes());
 }
 function birlestir(tarih, saat) {
   var t = gunduzTarih(tarih), s = saatMetin(saat) || '00:00';
-  return new Date(Utilities.formatDate(new Date(t + 'T12:00:00Z'), tz(), 'yyyy/MM/dd') + ' ' + s + ':00');
+  if (yazSaatiVar()) {
+    return new Date(Utilities.formatDate(new Date(t + 'T12:00:00Z'), tz(), 'yyyy/MM/dd') + ' ' + s + ':00');
+  }
+  var y = Number(t.slice(0, 4)), ay = Number(t.slice(5, 7)), g = Number(t.slice(8, 10));
+  var sa = Number(s.slice(0, 2)) || 0, dk = Number(s.slice(3, 5)) || 0;
+  return new Date(Date.UTC(y, ay - 1, g, sa, dk) - ofsetDk(t) * 60000);
 }
 /** 'yyyy-MM-dd HH:mm' -> Date */
 function metinZaman(v) {
@@ -373,7 +472,10 @@ function metinZaman(v) {
   return birlestir(p[0], p[1] || '00:00');
 }
 /** Date -> mutlak ISO 8601 (UTC). Tarayıcı kendi saat dilimine çevirir. */
-function isoUTC(d) { return Utilities.formatDate(d, 'UTC', "yyyy-MM-dd'T'HH:mm:ss'Z'"); }
+function isoUTC(d) {
+  return d.getUTCFullYear() + '-' + iki(d.getUTCMonth() + 1) + '-' + iki(d.getUTCDate()) +
+         'T' + iki(d.getUTCHours()) + ':' + iki(d.getUTCMinutes()) + ':' + iki(d.getUTCSeconds()) + 'Z';
+}
 
 function log(a, i, d) {
   try { ekle(TABS.LOG, { zaman: zamanMetin(simdi()), aktor: a, islem: i, detay: d }); } catch (e) {}
@@ -445,13 +547,15 @@ function yetkiler(rol, kayit) {
   var admin = rol === ROL.ADMIN, yonetici = rol === ROL.YONETICI, kaptan = rol === ROL.KAPTAN;
   return {
     yetkiliAtayabilir: admin,
-    ayarDegistirebilir: admin,
+    ayarDegistirebilir: admin || yonetici,
     uyeYonetebilir: admin || yonetici,
     yoklamaAlabilir: admin || yonetici,
+    // Kaptanda iki şey opsiyonel: mazeret onayı ve takvime kayıt ekleme.
     mazeretKararVerebilir: admin || yonetici || (kaptan && String(kayit && kayit.mazeret_yetkisi) === 'true'),
     takvimYonetebilir: admin || yonetici || kaptan,
     etkinlikYonetebilir: admin || yonetici || (kaptan && String(kayit && kayit.etkinlik_yetkisi) === 'true'),
-    kendiKatilimi: rol === ROL.UYE || (kaptan && String(kayit && kayit.uye_takibi) === 'true')
+    // Kendi katılımı ve kendi mazereti kaptanda opsiyonel değil — üyelerle aynı.
+    kendiKatilimi: rol === ROL.UYE || kaptan
   };
 }
 function adminGerek(t) {
@@ -501,7 +605,7 @@ function doGet(e) {
   var p = (e && e.parameter) || {};
   if (p.action === 'karar') return kararSayfasi(p);
   if (p.action === 'ping') {
-    return ContentService.createTextOutput(JSON.stringify({ ok: true, veri: { takim: ayarOku('takim_adi'), surum: '2.5' } }))
+    return ContentService.createTextOutput(JSON.stringify({ ok: true, veri: { takim: ayarOku('takim_adi'), surum: '3.1' } }))
       .setMimeType(ContentService.MimeType.JSON);
   }
   return HtmlService.createHtmlOutput(
@@ -514,6 +618,8 @@ function doGet(e) {
 function yonlendir(action, d) {
   switch (action) {
     case 'giris':                 return girisYap(d);
+    case 'kayit.durum':           return kayitDurumu();
+    case 'kayit.ol':              return kendiKaydol(d);
     case 'oturum':                return oturumBilgisi(d);
 
     case 'yetkili.panel':         return yetkiliPanel(d);
@@ -549,6 +655,67 @@ function yonlendir(action, d) {
 
 // ====================== 7) GİRİŞ ======================
 /** Tek giriş noktası: e-posta VEYA kullanıcı adı + şifre. */
+// ---------- Üyelerin kendi kaydı (açık uç, token istemez) ----------
+
+/** Kayıt sayfası açılırken: kayıt açık mı, takım adı ne? Kod burada DÖNMEZ. */
+function kayitDurumu() {
+  return {
+    acik: String(ayarOku('kayit_acik')) === 'true',
+    takim: ayarOku('takim_adi') || 'Takım',
+    kodVar: String(ayarOku('kayit_kodu') || '').length > 0
+  };
+}
+
+/**
+ * Üye kendi hesabını oluşturur. Takım kodu doğruysa hesap anında aktif olur.
+ * Kod denemelerini sınırlamak için başarısız denemeler loglanır.
+ */
+function kendiKaydol(d) {
+  if (String(ayarOku('kayit_acik')) !== 'true') {
+    throw new Error('Kayıt şu anda kapalı. Takım yöneticinle görüş.');
+  }
+  var kod = String(ayarOku('kayit_kodu') || '');
+  if (!kod) throw new Error('Takım kodu tanımlanmamış. Takım yöneticinle görüş.');
+  if (String(d.kod || '').trim() !== kod) {
+    log('(kayıt)', 'kayit_kod_hatali', String(d.ad || '') + ' ' + String(d.soyad || ''));
+    throw new Error('Takım kodu yanlış.');
+  }
+
+  var ad = String(d.ad || '').trim(), soyad = String(d.soyad || '').trim();
+  var sifre = String(d.sifre || ''), eposta = String(d.eposta || '').trim().toLowerCase();
+  var ka = String(d.kullaniciAdi || '').trim().toLowerCase();
+  if (!ad || !soyad) throw new Error('Ad ve soyad zorunlu.');
+  if (sifre.length < 6) throw new Error('Şifre en az 6 karakter olmalı.');
+  if (eposta && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(eposta)) throw new Error('Geçerli bir e-posta gir.');
+
+  var uyeler = satirlar(TABS.UYELER);
+  if (uyeler.filter(function (u) {
+    return (u.ad + ' ' + u.soyad).toLocaleLowerCase('tr') === (ad + ' ' + soyad).toLocaleLowerCase('tr');
+  })[0]) throw new Error('Bu isimde bir üye zaten kayıtlı. Zaten kaydolduysan giriş yap; olmadıysa yöneticine söyle.');
+
+  if (eposta && (uyeler.filter(function (u) { return String(u.eposta).toLowerCase() === eposta; })[0] ||
+                 satirlar(TABS.YETKILILER).filter(function (y) { return String(y.eposta).toLowerCase() === eposta; })[0])) {
+    throw new Error('Bu e-posta zaten kayıtlı.');
+  }
+
+  var kullanilan = tumKullaniciAdlari();
+  if (ka) {
+    if (!/^[a-z0-9._-]{3,24}$/.test(ka)) throw new Error('Kullanıcı adı 3-24 karakter olmalı; harf, rakam, nokta, tire ve alt çizgi kullanabilirsin.');
+    if (kullanilan[ka]) throw new Error('Bu kullanıcı adı alınmış, başka bir tane seç.');
+  } else {
+    ka = benzersizKullaniciAdi(kullaniciAdiUret(ad, soyad, eposta), kullanilan);
+  }
+
+  var salt = Utilities.getUuid();
+  ekle(TABS.UYELER, {
+    id: yeniId('u'), ad: ad, soyad: soyad, eposta: eposta, kullanici_adi: ka,
+    sifre_hash: sifreHash(sifre, salt), salt: salt, aktif: 'true',
+    olusturma: zamanMetin(simdi()), ekleyen: 'Kendi kaydı'
+  });
+  log(ad + ' ' + soyad, 'kayit_ol', 'kullanıcı adı: ' + ka + (eposta ? ' · e-posta var' : ' · e-posta yok'));
+  return { mesaj: 'Hesabın oluşturuldu. Kullanıcı adın: ' + ka, kullaniciAdi: ka };
+}
+
 function girisYap(d) {
   var k = String(d.kullanici || '').trim().toLowerCase();
   var sifre = String(d.sifre || '');
@@ -606,7 +773,7 @@ function katilimcilar() {
                kaynak: 'uye', ekleyen: String(u.ekleyen || ''), _satir: u._satir };
     });
   satirlar(TABS.YETKILILER)
-    .filter(function (y) { return String(y.rol) === ROL.KAPTAN && String(y.uye_takibi) === 'true' && String(y.aktif) !== 'false'; })
+    .filter(function (y) { return String(y.rol) === ROL.KAPTAN && String(y.aktif) !== 'false'; })
     .forEach(function (y) {
       liste.push({ id: String(y.id), ad: y.ad, soyad: y.soyad, tamAd: y.ad + ' ' + y.soyad,
                    eposta: String(y.eposta || ''), kullanici_adi: String(y.kullanici_adi || ''),
@@ -634,21 +801,39 @@ function calismaDetay(c) {
   };
 }
 
+/**
+ * calisma_id + uye_id -> kayıt dizini kurar. Eskiden her sorgu için tüm dizi
+ * baştan taranıyordu; 100+ çalışma × onlarca üyede bu kare karmaşıklık demekti.
+ */
+function dizinle(kayitlar) {
+  var h = {};
+  (kayitlar || []).forEach(function (x) {
+    h[String(x.calisma_id) + '|' + String(x.uye_id)] = x;
+  });
+  return h;
+}
 function yoklamaDurumu(cId, uId, yoklamalar, mazeretler) {
-  var y = yoklamalar.filter(function (x) { return String(x.calisma_id) === String(cId) && String(x.uye_id) === String(uId); })[0];
+  return yoklamaDurumuDizin(cId, uId,
+    yoklamalar && yoklamalar._dizin ? yoklamalar._dizin : dizinle(yoklamalar),
+    mazeretler && mazeretler._dizin ? mazeretler._dizin : dizinle(mazeretler));
+}
+function yoklamaDurumuDizin(cId, uId, yDizin, mDizin) {
+  var k = String(cId) + '|' + String(uId);
+  var y = yDizin[k], m = mDizin[k];
   if (y && String(y.durum) === DURUM.VAR) return DURUM.VAR;
-  var m = mazeretler.filter(function (x) { return String(x.calisma_id) === String(cId) && String(x.uye_id) === String(uId); })[0];
   if (m && String(m.durum) === MAZERET_DURUM.ONAYLANDI) return DURUM.MAZERETLI;
   if (y && String(y.durum) === DURUM.MAZERETLI) return DURUM.MAZERETLI;
   return DURUM.YOK;
 }
 
 function istatistik(uId, calismalar, yoklamalar, mazeretler) {
+  var yD = yoklamalar._dizin || (yoklamalar._dizin = dizinle(yoklamalar));
+  var mD = mazeretler._dizin || (mazeretler._dizin = dizinle(mazeretler));
   var v = 0, yk = 0, mz = 0, toplam = 0;
   calismalar.forEach(function (c) {
     if (!c.gecti) return;
     toplam++;
-    var d = yoklamaDurumu(c.id, uId, yoklamalar, mazeretler);
+    var d = yoklamaDurumuDizin(c.id, uId, yD, mD);
     if (d === DURUM.VAR) v++; else if (d === DURUM.MAZERETLI) mz++; else yk++;
   });
   var g = v + yk;
@@ -677,6 +862,11 @@ function yetkiliPanel(d) {
     sezon: sezonListesi(), kategoriler: KATEGORI,
     bugun: tarihMetin(simdi()), rolAdlari: ROL_ADI
   };
+  // Takım kodu yalnızca ayarları değiştirebilenlere gider
+  if (Y.ayarDegistirebilir) {
+    cevap.kayitAcik = String(ayarOku('kayit_acik')) === 'true';
+    cevap.kayitKodu = ayarOku('kayit_kodu') || '';
+  }
 
   // Kaptan (bölüm şefi): takvim; mazeret onay izni varsa mazeret listesi de
   if (!Y.yoklamaAlabilir) {
@@ -763,7 +953,7 @@ function yetkiliEkle(d) {
   ekle(TABS.YETKILILER, {
     id: yeniId(rol.charAt(0)), ad: ad, soyad: soyad, eposta: eposta, kullanici_adi: ka,
     sifre_hash: sifreHash(sifre, salt), salt: salt, rol: rol, aktif: 'true',
-    uye_takibi: (rol === ROL.KAPTAN && d.uyeTakibi) ? 'true' : 'false',
+    uye_takibi: (rol === ROL.KAPTAN) ? 'true' : 'false',
     etkinlik_yetkisi: (rol === ROL.KAPTAN && d.etkinlikYetkisi) ? 'true' : 'false',
     mazeret_yetkisi: (rol === ROL.KAPTAN && d.mazeretYetkisi) ? 'true' : 'false',
     olusturma: zamanMetin(simdi()), ekleyen: k.ad
@@ -807,13 +997,10 @@ function yetkiliGuncelle(d) {
     var r = [ROL.ADMIN, ROL.YONETICI, ROL.KAPTAN].indexOf(d.rol) >= 0 ? d.rol : ROL.YONETICI;
     if (String(y.rol) === ROL.ADMIN && r !== ROL.ADMIN) sonAdminKontrol(y.id);
     yeni.rol = r;
-    if (r !== ROL.KAPTAN) { yeni.uye_takibi = 'false'; yeni.etkinlik_yetkisi = 'false'; yeni.mazeret_yetkisi = 'false'; }
+    yeni.uye_takibi = (r === ROL.KAPTAN) ? 'true' : 'false';
+    if (r !== ROL.KAPTAN) { yeni.etkinlik_yetkisi = 'false'; yeni.mazeret_yetkisi = 'false'; }
   }
-  if (d.uyeTakibi !== undefined) {
-    var hedefRol = yeni.rol || String(y.rol);
-    if (hedefRol !== ROL.KAPTAN && d.uyeTakibi) throw new Error('Katılım takibi yalnızca Kaptan rolünde açılabilir.');
-    yeni.uye_takibi = d.uyeTakibi ? 'true' : 'false';
-  }
+  // uye_takibi artık opsiyon değil: kaptanlarda daima açık, rol değişiminde ayarlanır.
   if (d.etkinlikYetkisi !== undefined) {
     var hedefRol2 = yeni.rol || String(y.rol);
     if (hedefRol2 !== ROL.KAPTAN && d.etkinlikYetkisi) throw new Error('Bu izin yalnızca Kaptan rolünde açılabilir; admin ve yöneticide zaten var.');
@@ -1044,7 +1231,8 @@ function programUret(basTarih, bitTarih, ekleyenAd) {
   satirlar(TABS.CALISMA).forEach(function (c) { mevcut[gunduzTarih(c.tarih) + '|' + saatMetin(c.baslangic)] = true; });
 
   var tatilListesi = tatilleri();
-  var sayac = 0, atlanan = 0, g = new Date(bas.getTime());
+  var yeniler = [], atlanan = 0, g = new Date(bas.getTime());
+  var z = zamanMetin(simdi());
   while (g.getTime() <= bit.getTime()) {
     var isoGun = g.getUTCDay() === 0 ? 7 : g.getUTCDay();
     var t = Utilities.formatDate(g, 'UTC', 'yyyy-MM-dd');
@@ -1053,16 +1241,17 @@ function programUret(basTarih, bitTarih, ekleyenAd) {
       if (Number(p.gun) !== isoGun) return;
       var anahtar = t + '|' + p.baslangic;
       if (mevcut[anahtar]) return;
-      ekle(TABS.CALISMA, { id: yeniId('c'), tarih: t, baslangic: p.baslangic, bitis: p.bitis,
+      yeniler.push({ id: yeniId('c'), tarih: t, baslangic: p.baslangic, bitis: p.bitis,
         baslik: p.baslik || 'Takım Çalışması', aciklama: '',
         mazeret_son: mazeretSonHesapla(null, t, p.bitis),
-        olusturma: zamanMetin(simdi()), olusturan: ekleyenAd || 'Haftalık program' });
-      mevcut[anahtar] = true; sayac++;
+        olusturma: z, olusturan: ekleyenAd || 'Haftalık program' });
+      mevcut[anahtar] = true;
     });
     g = new Date(g.getTime() + 86400000);
   }
+  ekleCoklu(TABS.CALISMA, yeniler);   // tek yazma çağrısı
   programUret.sonAtlanan = atlanan;
-  return sayac;
+  return yeniler.length;
 }
 
 /**
@@ -1086,9 +1275,7 @@ function tatildekiCalismalariTemizle() {
     if (dolu[String(c.id)]) { korunan++; return; }
     silinecek.push(c._satir);
   });
-  // Satır numaraları kaydığı için sondan başa doğru sil
-  silinecek.sort(function (a, b) { return b - a; })
-    .forEach(function (r) { sil(TABS.CALISMA, r); });
+  silCoklu(TABS.CALISMA, silinecek);
   return { silinen: silinecek.length, korunan: korunan };
 }
 
@@ -1245,6 +1432,12 @@ function ayarKaydet(d) {
     });
     ayarYaz('program', JSON.stringify(d.program));
   }
+  if (d.kayitAcik !== undefined) ayarYaz('kayit_acik', d.kayitAcik ? 'true' : 'false');
+  if (d.kayitKodu !== undefined) {
+    var kk = String(d.kayitKodu).trim();
+    if (kk && kk.length < 4) throw new Error('Takım kodu en az 4 karakter olmalı.');
+    ayarYaz('kayit_kodu', kk);
+  }
   if (d.tatiller !== undefined) {
     if (!Array.isArray(d.tatiller)) throw new Error('Tatil listesi geçersiz.');
     var temiz = d.tatiller.map(function (t) {
@@ -1380,50 +1573,188 @@ function sezonYoklamaAc(d) {
  */
 function sezonTakvimiIceAktar() {
   /* Kaynaklar:
-     - firstinspires.org/programs/calendar (FRC 2027)
-     - frc-events.firstinspires.org/2027/TUAK (Ankara Regional, event kodu TUAK)
-     Tarihler ABD Doğu Saati'ne göre ilan edilmiştir. */
+     - luminousroboticsteam.github.io/takvim.html (takımın sezon takvimi, events.json)
+     - firstinspires.org/programs/calendar (FRC 2027 resmî takvimi)
+     - frc-events.firstinspires.org/team/9233 (9233'ün 2027 kayıtları: yalnızca Ankara Regional)
+     FIRST'ün ilan ettiği saatler ABD Doğu Saati'dir. */
   var KAYITLAR = [
-    { kat:'frc',  bas:'2027-01-09', bit:'2027-01-09', km:true,
-      ad:'FRC 2027 Kickoff', saat:'12:00–13:30 (ET)',
-      not:'Sezonun oyunu açıklanıyor. Kit değişim sistemi ve FIRST Choice öncelikli listesi de aynı gün açılıyor.' },
-    { kat:'frc',  bas:'2027-01-09', bit:'2027-01-09', km:false,
-      ad:'Sanal kit paylaşımı (Virtual Kit Kickoff Release)', saat:'13:00 (ET)', not:'' },
-    { kat:'odul', bas:'2027-01-12', bit:'2027-01-12', km:false,
-      ad:'Digital Animation Award son teslim', saat:'23:59 (ET)', not:'' },
-    { kat:'frc',  bas:'2027-01-13', bit:'2027-01-13', km:false,
-      ad:'Resmî Soru-Cevap (Q&A) açılışı', saat:'', not:'21 Nisan 2027\'ye kadar açık kalıyor.' },
-    { kat:'frc',  bas:'2027-01-16', bit:'2027-01-16', km:false,
-      ad:'Kickoff kit değişim sistemi kapanışı', saat:'12:00 (ET)', not:'' },
-    { kat:'frc',  bas:'2027-01-18', bit:'2027-01-18', km:false,
-      ad:'FIRST Choice öncelikli listesi kapanışı', saat:'12:00 (ET)', not:'' },
-    { kat:'frc',  bas:'2027-01-21', bit:'2027-01-21', km:false,
-      ad:'Ek etkinlik ödemeleri son tarih', saat:'17:00 (ET)', not:'' },
-    { kat:'frc',  bas:'2027-01-29', bit:'2027-01-29', km:false,
-      ad:'FIRST Choice normal sipariş dönemi başlıyor', saat:'', not:'' },
-    { kat:'odul', bas:'2027-02-04', bit:'2027-02-04', km:false,
-      ad:'Woodie Flowers & FIRST Leadership Award başvuru kapanışı', saat:'', not:'' },
-    { kat:'odul', bas:'2027-02-11', bit:'2027-02-11', km:false,
-      ad:'FIRST Impact Award başvuru kapanışı', saat:'',
-      not:'Impact videosu dahil tüm başvuru materyallerinin son teslim tarihi.' },
-    { kat:'frc',  bas:'2027-02-20', bit:'2027-02-20', km:true,
-      ad:'Week Zero', saat:'', not:'Robotun rakipsiz test edildiği açılış etkinliği.' },
-    { kat:'frc',  bas:'2027-03-03', bit:'2027-03-07', km:false, ad:'1. Hafta yarışmaları', saat:'', not:'' },
-    { kat:'frc',  bas:'2027-03-10', bit:'2027-03-14', km:false, ad:'2. Hafta yarışmaları', saat:'', not:'' },
-    { kat:'frc',  bas:'2027-03-17', bit:'2027-03-21', km:false, ad:'3. Hafta yarışmaları', saat:'', not:'' },
-    { kat:'frc',  bas:'2027-03-19', bit:'2027-03-21', km:true,
-      ad:'Ankara Regional — bizim yarışmamız', saat:'',
-      not:'ODTÜ GVO Lisesi Spor Salonu, Çankaya/Ankara. Event kodu TUAK, 3. hafta. FRC 9233 Luminous bu etkinlikte yarışıyor.' },
-    { kat:'frc',  bas:'2027-03-24', bit:'2027-03-28', km:false, ad:'4. Hafta yarışmaları', saat:'', not:'' },
-    { kat:'frc',  bas:'2027-03-31', bit:'2027-04-04', km:false, ad:'5. Hafta yarışmaları', saat:'', not:'' },
-    { kat:'frc',  bas:'2027-04-07', bit:'2027-04-11', km:false, ad:'6. Hafta yarışmaları', saat:'', not:'' },
-    { kat:'frc',  bas:'2027-04-14', bit:'2027-04-18', km:false, ad:'7. Hafta yarışmaları', saat:'', not:'' },
-    { kat:'frc',  bas:'2027-04-16', bit:'2027-04-16', km:false,
-      ad:'Championship ödemesi son tarih', saat:'17:00 (ET)', not:'' },
-    { kat:'frc',  bas:'2027-04-21', bit:'2027-04-21', km:false,
-      ad:'FIRST Choice ve Q&A kapanışı', saat:'12:00 (ET)', not:'' },
-    { kat:'frc',  bas:'2027-04-28', bit:'2027-05-01', km:true,
-      ad:'FIRST Championship — Houston, TX', saat:'', not:'Sezonun final etkinliği.' }
+    { kat:'hibe',    bas:'2026-09-17', bit:'2026-09-17', km:false,
+      ad:'3M Grant | Başlangıç', saat:'',
+      not:'2026-2027 FRC ve FTC takım hibesi başvuru dönemi başlıyor.' },
+    { kat:'frc',     bas:'2026-09-24', bit:'2026-09-24', km:false,
+      ad:'Kit & Kickoff kayıt başlangıcı', saat:'',
+      not:'1. etkinlik tercih dönemi de aynı gün açılıyor.' },
+    { kat:'frc',     bas:'2026-10-01', bit:'2026-10-01', km:false,
+      ad:'1. etkinlik tercih dönemi kapanışı', saat:'',
+      not:'' },
+    { kat:'hibe',    bas:'2026-10-01', bit:'2026-10-01', km:false,
+      ad:'FIRST FRC Team Support Grant başvuruları açılıyor', saat:'',
+      not:'2026-2027 FRC sezonu için ihtiyaç bazlı takım destek hibesi.' },
+    { kat:'gorev',   bas:'2026-10-01', bit:'2026-10-04', km:false,
+      ad:'Kickoff etkinlik alanı ziyaretleri (27 Eylül\'den beri devam ediyor)', saat:'',
+      not:'İstanbul dışı etkinlik alanları (bizimki dahil) online, İstanbul içi alanlar fiziksel olarak FYF tarafından ziyaret ediliyor.' },
+    { kat:'frc',     bas:'2026-10-02', bit:'2026-10-02', km:false,
+      ad:'Geç kayıt başvuruları açılış', saat:'',
+      not:'' },
+    { kat:'ozel',    bas:'2026-10-04', bit:'2026-10-10', km:false,
+      ad:'Dünya Uzay Haftası', saat:'',
+      not:'Sosyal medya paylaşımı için uygun — Sputnik\'in fırlatılışı (4 Ekim) ile Dış Uzay Antlaşması\'nın (10 Ekim) yıldönümü arası.' },
+    { kat:'gorev',   bas:'2026-10-09', bit:'2026-10-09', km:false,
+      ad:'Genel Kontrol Toplantısı ve Sözleşme Teslimi son tarihi', saat:'19:30',
+      not:'2027 Antalya Kickoff organizasyon sözleşmesinin teslimi ve genel kontrol toplantısı.' },
+    { kat:'ozel',    bas:'2026-10-13', bit:'2026-10-13', km:false,
+      ad:'Ada Lovelace Günü', saat:'',
+      not:'Bilim ve teknolojide kadınları öne çıkaran uluslararası gün — post fikri.' },
+    { kat:'frc',     bas:'2026-10-15', bit:'2026-10-15', km:false,
+      ad:'2. etkinlik tercih dönemi başlangıcı', saat:'',
+      not:'' },
+    { kat:'hibe',    bas:'2026-10-16', bit:'2026-10-16', km:false,
+      ad:'Boeing Hibesi - Başvuru İçin Son Gün', saat:'',
+      not:'' },
+    { kat:'hibe',    bas:'2026-10-17', bit:'2026-10-17', km:false,
+      ad:'3M Grant | Son Başvuru', saat:'',
+      not:'2026-2027 FRC ve FTC takım hibesi başvurularının son günü.' },
+    { kat:'frc',     bas:'2026-10-22', bit:'2026-10-22', km:false,
+      ad:'2. etkinlik tercih dönemi kapanışı', saat:'',
+      not:'' },
+    { kat:'frc',     bas:'2026-10-23', bit:'2026-10-23', km:false,
+      ad:'2. geç kayıt başvuruları açılış', saat:'',
+      not:'' },
+    { kat:'hibe',    bas:'2026-10-25', bit:'2026-10-25', km:false,
+      ad:'FIRST FRC Team Support Grant | Son Başvuru', saat:'',
+      not:'2026-2027 FRC sezonu için takım destek hibesi başvurularının son günü.' },
+    { kat:'odul',    bas:'2026-10-29', bit:'2026-10-29', km:false,
+      ad:'Impact, Leadership & Woodie Flowers başvuruları açılış', saat:'',
+      not:'Serbest Bölgesel (Unrestricted Regional) kayıtları da aynı gün açılıyor.' },
+    { kat:'frc',     bas:'2026-10-30', bit:'2026-10-30', km:false,
+      ad:'Gönüllü başvuruları başlangıcı', saat:'',
+      not:'' },
+    { kat:'frc',     bas:'2026-11-05', bit:'2026-11-05', km:false,
+      ad:'Ek (bölgeler arası) etkinlik kayıt açılışı', saat:'',
+      not:'' },
+    { kat:'ozel',    bas:'2026-11-08', bit:'2026-11-08', km:false,
+      ad:'Ulusal STEM Günü', saat:'',
+      not:'Post fikri — STEM kit programından örnekler paylaşılabilir.' },
+    { kat:'hibe',    bas:'2026-11-12', bit:'2026-11-12', km:false,
+      ad:'FYF Hibe Başvurusunun Son Günü!', saat:'',
+      not:'' },
+    { kat:'frc',     bas:'2026-11-12', bit:'2026-11-12', km:false,
+      ad:'Kickoff öncesi sanal kit paylaşımı', saat:'',
+      not:'' },
+    { kat:'gorev',   bas:'2026-11-13', bit:'2026-11-13', km:false,
+      ad:'Öğle Arasına #izbirak - Stem Gaming', saat:'13:35 - 13:50',
+      not:'Öğle arası B1 Mekatronik Lab önü.' },
+    { kat:'gorev',   bas:'2026-11-14', bit:'2026-11-14', km:false,
+      ad:'Kickoff Genel Kontrol Toplantısı + zaman çizelgesi/program kitapçığı teslimi', saat:'19:30',
+      not:'Etkinliğin zaman çizelgesi ve dijital program kitapçığının FYF\'ye teslim son tarihi.' },
+    { kat:'gorev',   bas:'2026-11-15', bit:'2026-11-15', km:false,
+      ad:'Kickoff gönüllü/eğitmen ihtiyacı bildirim son tarihi', saat:'',
+      not:'Gönüllü veya eğitmen ihtiyacın varsa FYF ile bu tarihe kadar iletişime geçilmeli; gönüllü rollerini (görev tanımı, saat şartı vb.) listeleyen form hazırlanması bekleniyor.' },
+    { kat:'frc',     bas:'2026-11-17', bit:'2026-11-17', km:false,
+      ad:'Kit & Kickoff kayıtları kapanış', saat:'12:00 kayıt kapanışı · 17:00 ilk etkinlik ödemesi son tarih',
+      not:'Tüm etkinlik kayıtları da bugün kapanıyor.' },
+    { kat:'frc',     bas:'2026-11-17', bit:'2026-11-17', km:false,
+      ad:'Sezon ödemesi son gün', saat:'',
+      not:'İlk regional ödemelerinin son günü.' },
+    { kat:'frc',     bas:'2026-12-01', bit:'2026-12-01', km:false,
+      ad:'FIRST MySite sistem yenilemesi', saat:'',
+      not:'İdari/teknik bir tarih, takım için aksiyon gerektirmiyor.' },
+    { kat:'gorev',   bas:'2026-12-06', bit:'2026-12-06', km:false,
+      ad:'FYF Resmi Kickoff final koordinasyon toplantısı', saat:'19:30',
+      not:'2027 Antalya Kickoff için FYF ile son koordinasyon görüşmesi.' },
+    { kat:'ozel',    bas:'2026-12-07', bit:'2026-12-13', km:false,
+      ad:'Bilgisayar Bilimleri Eğitim Haftası (Hour of Code)', saat:'',
+      not:'9 Aralık, Grace Hopper\'ın doğum günü ile aynı haftaya denk gelir — kodlama/STEM içerikleri için iyi bir post dönemi.' },
+    { kat:'frc',     bas:'2027-01-09', bit:'2027-01-09', km:true, 
+      ad:'KICKOFF — BIOCORE™ presented by Haas', saat:'15:00–21:00 (Antalya Kickoff programı)',
+      not:'Sezonun oyunu açıklanıyor. Kit parçaları değişim sistemi ve FIRST Choice öncelikli listesi de bugün başlıyor. FIRST\'ün resmi canlı yayını Türkiye saatiyle tahmini 20:00\'de.' },
+    { kat:'frc',     bas:'2027-01-09', bit:'2027-01-09', km:false,
+      ad:'Sanal kit paylaşımı (Virtual Kit Kickoff Release)', saat:'13:00 (ET)',
+      not:'' },
+    { kat:'odul',    bas:'2027-01-12', bit:'2027-01-12', km:false,
+      ad:'Digital Animation Award son teslim', saat:'23:59 (ET)',
+      not:'' },
+    { kat:'frc',     bas:'2027-01-13', bit:'2027-01-13', km:false,
+      ad:'Resmi Soru-Cevap (Q&A) açılışı', saat:'',
+      not:'' },
+    { kat:'frc',     bas:'2027-01-16', bit:'2027-01-16', km:false,
+      ad:'Kit parçaları değişim sistemi kapanışı', saat:'',
+      not:'' },
+    { kat:'frc',     bas:'2027-01-18', bit:'2027-01-18', km:false,
+      ad:'FIRST Choice öncelikli listesi kapanışı', saat:'',
+      not:'' },
+    { kat:'frc',     bas:'2027-01-21', bit:'2027-01-21', km:false,
+      ad:'Ek etkinlik ödemeleri son tarih', saat:'17:00',
+      not:'' },
+    { kat:'frc',     bas:'2027-01-29', bit:'2027-01-29', km:false,
+      ad:'FIRST Choice sipariş sistemi açılış', saat:'',
+      not:'' },
+    { kat:'odul',    bas:'2027-02-04', bit:'2027-02-04', km:false,
+      ad:'Dean\'s List, Woodie Flowers & Leadership başvuruları kapanış', saat:'15:00',
+      not:'' },
+    { kat:'odul',    bas:'2027-02-11', bit:'2027-02-11', km:true, 
+      ad:'FIRST Impact Award başvurusu kapanış', saat:'15:00',
+      not:'Impact videosu dahil başvuru materyallerinin son teslim tarihi.' },
+    { kat:'ozel',    bas:'2027-02-11', bit:'2027-02-11', km:false,
+      ad:'Uluslararası Kadın ve Kızlar için Bilim Günü', saat:'',
+      not:'Impact başvuru tarihiyle aynı güne denk geliyor — ikisini birlikte içerik yapmak için fırsat.' },
+    { kat:'frc',     bas:'2027-02-20', bit:'2027-02-20', km:true, 
+      ad:'Week Zero', saat:'',
+      not:'Robotun ilk kez rakipsiz test edildiği açılış haftası.' },
+    { kat:'vex',     bas:'2027-02-28', bit:'2027-02-28', km:false,
+      ad:'VEX V5 Override imza etkinlik dönemi kapanışı', saat:'',
+      not:'1 Ağustos 2026\'dan beri süren dönem sona eriyor; bölgesel/ulusal şampiyona planlaması bu tarihe göre yapılmalı.' },
+    { kat:'frc',     bas:'2027-03-03', bit:'2027-03-07', km:false,
+      ad:'1. Hafta yarışmaları', saat:'',
+      not:'' },
+    { kat:'frc',     bas:'2027-03-10', bit:'2027-03-14', km:false,
+      ad:'2. Hafta yarışmaları', saat:'',
+      not:'' },
+    { kat:'ozel',    bas:'2027-03-14', bit:'2027-03-14', km:false,
+      ad:'Pi Günü', saat:'',
+      not:'Aynı zamanda Einstein\'ın doğum günü — matematik/mühendislik temalı post için iyi bir gün.' },
+    { kat:'frc',     bas:'2027-03-17', bit:'2027-03-21', km:false,
+      ad:'3. Hafta yarışmaları', saat:'',
+      not:'' },
+    { kat:'frc',     bas:'2027-03-19', bit:'2027-03-21', km:true, 
+      ad:'FRC Ankara Regional — bizim yarışmamız', saat:'',
+      not:'ODTÜ GVO Lisesi Spor Salonu, Çankaya/Ankara. Event kodu TUAK, 3. hafta. FRC 9233 Luminous’un 2027 sezonundaki tek kayıtlı etkinliği.' },
+    { kat:'frc',     bas:'2027-03-24', bit:'2027-03-28', km:false,
+      ad:'4. Hafta yarışmaları', saat:'',
+      not:'' },
+    { kat:'frc',     bas:'2027-03-26', bit:'2027-03-28', km:false,
+      ad:'FRC İstanbul Regional ve Bosphorus Regional', saat:'',
+      not:'' },
+    { kat:'frc',     bas:'2027-03-31', bit:'2027-04-04', km:false,
+      ad:'5. Hafta yarışmaları', saat:'',
+      not:'31 Mart – 4 Nisan' },
+    { kat:'frc',     bas:'2027-04-02', bit:'2027-04-04', km:false,
+      ad:'Marmara Regional ve Haliç Regional', saat:'',
+      not:'' },
+    { kat:'ozel',    bas:'2027-04-03', bit:'2027-04-11', km:false,
+      ad:'Ulusal Robotik Haftası', saat:'',
+      not:'6. Hafta yarışmalarıyla çakışıyor — takım tanıtım içerikleri için uygun.' },
+    { kat:'frc',     bas:'2027-04-07', bit:'2027-04-11', km:false,
+      ad:'6. Hafta yarışmaları', saat:'',
+      not:'' },
+    { kat:'frc',     bas:'2027-04-09', bit:'2027-04-11', km:false,
+      ad:'FRC İzmir Regional', saat:'',
+      not:'' },
+    { kat:'frc',     bas:'2027-04-14', bit:'2027-04-18', km:false,
+      ad:'7. Hafta yarışmaları', saat:'',
+      not:'' },
+    { kat:'frc',     bas:'2027-04-16', bit:'2027-04-16', km:true, 
+      ad:'Championship ödemesi son tarih', saat:'17:00 (ET)',
+      not:'' },
+    { kat:'frc',     bas:'2027-04-21', bit:'2027-04-21', km:false,
+      ad:'FIRST Choice ve Q&A kapanışı', saat:'12:00',
+      not:'' },
+    { kat:'vex',     bas:'2027-04-27', bit:'2027-05-06', km:true, 
+      ad:'VEX Robotics Dünya Şampiyonası — St. Louis, ABD', saat:'',
+      not:'27 Nisan – 6 Mayıs, America\'s Center\'da 10 günlük pencerede düzenleniyor; VRC (V5) bölümünün kesin günleri açıklandığında güncellenecek. FIRST Championship ile aynı döneme denk geliyor.' },
+    { kat:'frc',     bas:'2027-04-28', bit:'2027-05-01', km:true, 
+      ad:'FIRST Championship — Houston, TX', saat:'',
+      not:'28 Nisan – 1 Mayıs. Sezonun final etkinliği.' }
   ];
 
   var IMZA = 'Sezon takvimi';
@@ -1432,20 +1763,18 @@ function sezonTakvimiIceAktar() {
     .filter(function (e) { return String(e.olusturan) === IMZA; })
     .map(function (e) { return e._satir; })
     .sort(function (a, b) { return b - a; });
-  eski.forEach(function (r) { sil(TABS.SEZON, r); });
+  silCoklu(TABS.SEZON, eski);
 
   var z = zamanMetin(simdi());
-  KAYITLAR.forEach(function (e) {
-    ekle(TABS.SEZON, {
-      id: yeniId('s'), baslik: e.ad, kategori: e.kat,
+  ekleCoklu(TABS.SEZON, KAYITLAR.map(function (e) {
+    return { id: yeniId('s'), baslik: e.ad, kategori: e.kat,
       baslangic: e.bas, bitis: e.bit, saat: e.saat, aciklama: e.not,
-      kilometre: e.km ? 'true' : 'false', olusturma: z, olusturan: IMZA
-    });
-  });
+      kilometre: e.km ? 'true' : 'false', olusturma: z, olusturan: IMZA };
+  }));
 
   var m = 'SEZON TAKVİMİ İÇE AKTARILDI\n\n' +
     eski.length + ' eski kayıt silindi\n' +
-    KAYITLAR.length + ' kayıt eklendi (FRC + Ödül)\n\n' +
+    KAYITLAR.length + ' kayıt eklendi (FRC, VEX, Hibe, Ödül, Görev, Özel gün)\n\n' +
     'Ankara Regional: 19–21 Mart 2027, ODTÜ GVO Lisesi Spor Salonu.\n' +
     'Kaynak: firstinspires.org takvimi ve frc-events TUAK sayfası.';
   Logger.log(m);

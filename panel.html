@@ -72,6 +72,8 @@
               <label class="ek-hibe"><input type="radio" name="eekat" value="hibe"> Hibe</label>
               <label class="ek-odul"><input type="radio" name="eekat" value="odul"> Ödül</label>
               <label class="ek-etkinlik"><input type="radio" name="eekat" value="etkinlik"> Etkinlik</label>
+              <label class="ek-gorev"><input type="radio" name="eekat" value="gorev"> Görev</label>
+              <label class="ek-ozel"><input type="radio" name="eekat" value="ozel"> Özel gün</label>
             </div>
           </label>
         </div>
@@ -240,10 +242,10 @@
           </label>
           <label class="alan" id="yeTakipAlan" hidden>
             <span>Kaptan ek izinleri</span>
-            <label style="display:flex;align-items:center;gap:8px;font-size:14px;padding-top:9px">
-              <input type="checkbox" id="yeTakip" style="width:auto">
-              Kendi katılımını görsün, mazeret bildirebilsin
-            </label>
+            <div class="yardim" style="margin:2px 0 6px">
+              Kendi katılımını görme ve mazeret bildirme her kaptanda zaten açık.
+              Aşağıdaki ikisi isteğe bağlı.
+            </div>
             <label style="display:flex;align-items:center;gap:8px;font-size:14px;padding-top:7px">
               <input type="checkbox" id="yeEtkinlik" style="width:auto">
               Sezon takvimine kayıt ekleyip düzenleyebilsin
@@ -283,7 +285,7 @@
     </div>
 
     <div class="kart" id="kartTakimAyar" hidden>
-      <h3>Takım ayarları <span class="nisan rol-admin" style="vertical-align:2px">sadece admin</span></h3>
+      <h3>Takım ayarları <span class="nisan rol-admin" style="vertical-align:2px">admin ve yönetici</span></h3>
       <form id="formAyar">
         <div class="form-izgara k2">
           <label class="alan"><span>Takım adı</span><input type="text" id="ayTakim"></label>
@@ -300,6 +302,26 @@
         <p class="yardim" style="margin-bottom:12px">Toplu takvim üretimi bu programı kullanır.</p>
         <div id="programSatirlar"></div>
         <button type="button" class="btn btn-k" id="btnProgramEkle">+ Gün ekle</button>
+
+        <h4 style="margin-top:26px;font-size:14px">Üye kaydı — üyeler kendi hesabını açsın</h4>
+        <p class="yardim" style="margin-bottom:12px">
+          Kaydı açıp takım kodunu üyelere verdiğinde, <code>kayit.html</code> sayfasından
+          kendi hesaplarını oluşturabilirler. Böylece tek tek üye eklemen gerekmez.
+          Kodu yalnızca takımdakilerle paylaş; kodu bilen herkes hesap açabilir.
+        </p>
+        <div class="form-izgara k2">
+          <label class="alan">
+            <span>Takım kodu</span>
+            <input type="text" id="ayKayitKodu" placeholder="örn. luminous9233" autocomplete="off">
+            <div class="yardim">En az 4 karakter. Boş bırakırsan kayıt çalışmaz.</div>
+          </label>
+          <label class="alan" style="justify-content:flex-end">
+            <span style="display:flex;align-items:center;gap:8px;font-weight:500">
+              <input type="checkbox" id="ayKayitAcik" style="width:auto"> Üye kaydı açık
+            </span>
+            <div class="yardim">Kayıt dönemi bitince kapatman yeterli; mevcut hesaplar etkilenmez.</div>
+          </label>
+        </div>
 
         <h4 style="margin-top:26px;font-size:14px">Tatiller — çalışma üretilmeyen günler</h4>
         <p class="yardim" style="margin-bottom:12px">
@@ -320,13 +342,13 @@
           <thead><tr><th>İşlem</th><th class="ortala">Admin</th><th class="ortala">Yönetici</th><th class="ortala">Kaptan</th><th class="ortala">Üye</th></tr></thead>
           <tbody>
             <tr><td>Yetkili atama</td><td class="ortala">✓</td><td class="ortala">—</td><td class="ortala">—</td><td class="ortala">—</td></tr>
-            <tr><td>Takım ayarları</td><td class="ortala">✓</td><td class="ortala">—</td><td class="ortala">—</td><td class="ortala">—</td></tr>
+            <tr><td>Takım ayarları (program, tatiller, üye kaydı)</td><td class="ortala">✓</td><td class="ortala">✓</td><td class="ortala">—</td><td class="ortala">—</td></tr>
             <tr><td>Üye yönetimi</td><td class="ortala">✓</td><td class="ortala">✓</td><td class="ortala">—</td><td class="ortala">—</td></tr>
             <tr><td>Yoklama alma</td><td class="ortala">✓</td><td class="ortala">✓</td><td class="ortala">—</td><td class="ortala">—</td></tr>
-            <tr><td>Mazeret kararı</td><td class="ortala">✓</td><td class="ortala">✓</td><td class="ortala">—</td><td class="ortala">—</td></tr>
-            <tr><td>Takvim ve program</td><td class="ortala">✓</td><td class="ortala">✓</td><td class="ortala">✓</td><td class="ortala">—</td></tr>
-            <tr><td>Sezon takvimi (FRC, VEX, Hibe, Ödül, Etkinlik)</td><td class="ortala">✓</td><td class="ortala">✓</td><td class="ortala">opsiyonel</td><td class="ortala">—</td></tr>
-            <tr><td>Kendi katılımı, mazeret</td><td class="ortala">—</td><td class="ortala">—</td><td class="ortala">opsiyonel</td><td class="ortala">✓</td></tr>
+            <tr><td>Mazeret kararı</td><td class="ortala">✓</td><td class="ortala">✓</td><td class="ortala">opsiyonel</td><td class="ortala">—</td></tr>
+            <tr><td>Takvim ve haftalık program</td><td class="ortala">✓</td><td class="ortala">✓</td><td class="ortala">✓</td><td class="ortala">—</td></tr>
+            <tr><td>Sezon takvimine kayıt ekleme</td><td class="ortala">✓</td><td class="ortala">✓</td><td class="ortala">opsiyonel</td><td class="ortala">—</td></tr>
+            <tr><td>Kendi katılımı ve kendi mazereti</td><td class="ortala">—</td><td class="ortala">—</td><td class="ortala">✓</td><td class="ortala">✓</td></tr>
           </tbody>
         </table>
       </div>

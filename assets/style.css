@@ -408,3 +408,11 @@ tr.isaretsiz td:first-child{box-shadow:inset 3px 0 0 #f59e0b}
   background:repeating-linear-gradient(135deg,#f6f7f9,#f6f7f9 6px,#eef0f4 6px,#eef0f4 12px)
 }
 .takvim-hucre.tatil .gun-no{color:#9aa4b4}
+
+/* Yeni kategoriler */
+.ek-gorev{background:#eaf0fb;color:#1f3f7a;border-left-color:#3B5FA8}
+.ek-ozel {background:#fdeaf3;color:#8f2457;border-left-color:#C2416F}
+
+/* Giriş ekranındaki "veya" ayırıcısı */
+.ayirici{display:flex;align-items:center;gap:12px;margin:18px 0 14px;color:var(--soluk);font-size:12.5px}
+.ayirici::before,.ayirici::after{content:"";flex:1;height:1px;background:var(--cizgi)}

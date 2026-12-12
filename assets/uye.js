@@ -237,9 +237,24 @@
     });
   }
 
+  /* ---------- E-posta ---------- */
+  function bagEposta() {
+    el('formEposta').onsubmit = function (ev) {
+      ev.preventDefault();
+      var b = el('epBtn'), yeni = el('epAdres').value.trim();
+      if (yeni === (D.eposta || '')) { bildir('E-posta zaten bu.', 'bilgi'); return; }
+      b.disabled = true;
+      api('hesap.eposta', { eposta: yeni })
+        .then(function (r) { D.eposta = r.eposta; bildir(r.mesaj, 'iyi'); cizAyarlar(); })
+        .catch(function (e) { bildir(e.message, 'hata'); })
+        .then(function () { b.disabled = false; });
+    };
+  }
+
   /* ---------- Ayarlar ---------- */
   function cizAyarlar() {
     var tz = LX.saatDilimi();
+    el('epAdres').value = D.eposta || '';
     el('hesapBilgi').innerHTML = '<div class="tablo-sar"><table><tbody>' +
       sat('Ad soyad', D.ad) + sat('Görev', D.rolAdi || 'Üye') +
       sat('Kullanıcı adı', D.kullanici_adi || '—') +
@@ -252,6 +267,7 @@
     return '<tr><td style="color:var(--soluk);width:220px">' + kacir(e) + '</td><td style="font-weight:600">' + kacir(d) + '</td></tr>';
   }
 
+  bagEposta();
   el('formSifre').onsubmit = function (ev) {
     ev.preventDefault();
     var eski = el('sfEski').value, yeni = el('sfYeni').value, yeni2 = el('sfYeni2').value;

@@ -122,10 +122,30 @@
     </div>
 
     <div class="kart">
+      <h3>E-posta adresin</h3>
+      <p class="ipucu">
+        Takvime <b>yeni bir çalışma</b> veya <b>yeni bir etkinlik</b> eklendiğinde,
+        ve mazeretin onaylandığında ya da reddedildiğinde bu adrese bildirim gider.
+        İstediğin zaman ekleyebilir, değiştirebilir veya boş bırakıp kaldırabilirsin.
+      </p>
+      <form id="formEposta">
+        <div class="form-izgara k2">
+          <label class="alan">
+            <span>E-posta</span>
+            <input type="email" id="epAdres" placeholder="ornek@mail.com" autocomplete="email">
+          </label>
+          <div class="satir-dugme" style="align-self:end">
+            <button type="submit" class="btn btn-ana" id="epBtn">Kaydet</button>
+          </div>
+        </div>
+      </form>
+    </div>
+
+    <div class="kart">
       <h3>Hesap bilgilerin</h3>
       <div id="hesapBilgi"></div>
       <div class="uyari bilgi" style="margin:16px 0 0">
-        Adını, kullanıcı adını veya e-postanı yalnızca yöneticiler değiştirebilir.
+        Adını ve kullanıcı adını yalnızca yöneticiler değiştirebilir.
         Şifreni unutursan yöneticinden sıfırlamasını isteyebilirsin.
       </div>
     </div>

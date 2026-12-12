@@ -1,6 +1,6 @@
 /*************************************************************
  *  LUMINOUS ROBOTİK TAKIMI — YOKLAMA & MAZERET SİSTEMİ
- *  Google Apps Script arka ucu (backend)  —  sürüm 3.1
+ *  Google Apps Script arka ucu (backend)  —  sürüm 3.2
  *
  *  YETKİ KADEMELERİ
  *   • ADMIN    (mentor)         : Her şeyi yapar. Yetkilileri sadece admin atar.
@@ -262,6 +262,10 @@ function guncellemeyiYap() {
   });
   rapor.push(sayac + ' çalışmaya mazeret son tarihi eklendi');
 
+  // Sheets'in tarihe çevirdiği hücreleri metne geri al (mazeret penceresi bozuluyordu)
+  var mt = tarihSutunlariniMetneCevir();
+  rapor.push(mt + ' tarih/saat hücresi metne çevrildi (mazeret penceresi düzeltildi)');
+
   // Log sekmesi sınırsız büyümesin: son 2000 kayıt kalsın
   var logSh = sheet_(TABS.LOG), logSon = logSh.getLastRow();
   if (logSon > 2001) {
@@ -355,6 +359,43 @@ function satirlar(ad) {
 function ekle(ad, obj) { ekleCoklu(ad, [obj]); return obj; }
 
 /** Birden çok satırı TEK yazma çağrısıyla ekler. Toplu üretim için şart. */
+/** Sheets'in tarihe/saate çevirmemesi gereken sütunlar. */
+var METIN_SUTUN = ['tarih', 'baslangic', 'bitis', 'saat', 'mazeret_son',
+                   'olusturma', 'gonderim', 'karar_zamani', 'zaman'];
+
+/**
+ * Bu sütunları düz metin biçimine alır ve hücrede Date duranları
+ * 'yyyy-MM-dd HH:mm' metnine çevirir. Sheets'in otomatik tarih dönüşümü
+ * yüzünden mazeret penceresi okunamaz hâle geliyordu.
+ */
+function tarihSutunlariniMetneCevir() {
+  var duzeltilen = 0;
+  Object.keys(HEADERS).forEach(function (tab) {
+    var h = HEADERS[tab], sh;
+    try { sh = sheet_(tab); } catch (e) { return; }
+    var son = sh.getLastRow();
+    h.forEach(function (k, j) {
+      if (METIN_SUTUN.indexOf(k) < 0) return;
+      var kolon = sh.getRange(1, j + 1, Math.max(son, 1), 1);
+      kolon.setNumberFormat('@');
+      if (son < 2) return;
+      var aralik = sh.getRange(2, j + 1, son - 1, 1), v = aralik.getValues(), degisti = false;
+      for (var i = 0; i < v.length; i++) {
+        if (Object.prototype.toString.call(v[i][0]) === '[object Date]') {
+          var d = v[i][0];
+          v[i][0] = (k === 'baslangic' || k === 'bitis' || k === 'saat')
+            ? saatMetin(d)
+            : (k === 'tarih' ? tarihMetin(d) : zamanMetin(d));
+          degisti = true; duzeltilen++;
+        }
+      }
+      if (degisti) aralik.setValues(v);
+    });
+    onbellegiDusur(tab);
+  });
+  return duzeltilen;
+}
+
 function ekleCoklu(ad, nesneler) {
   if (!nesneler || !nesneler.length) return 0;
   var sh = sheet_(ad), h = HEADERS[ad];
@@ -468,7 +509,13 @@ function birlestir(tarih, saat) {
 /** 'yyyy-MM-dd HH:mm' -> Date */
 function metinZaman(v) {
   if (Object.prototype.toString.call(v) === '[object Date]') return v;
-  var p = String(v).trim().split(/[ T]/);
+  var m = String(v).trim();
+  if (!/^\d{4}-\d{2}-\d{2}/.test(m)) {          // beklenmedik biçim: Date'e bırak
+    var d = new Date(m);
+    if (!isNaN(d.getTime())) return d;
+    throw new Error('Tarih okunamadı: ' + m);
+  }
+  var p = m.split(/[ T]/);
   return birlestir(p[0], p[1] || '00:00');
 }
 /** Date -> mutlak ISO 8601 (UTC). Tarayıcı kendi saat dilimine çevirir. */
@@ -605,7 +652,7 @@ function doGet(e) {
   var p = (e && e.parameter) || {};
   if (p.action === 'karar') return kararSayfasi(p);
   if (p.action === 'ping') {
-    return ContentService.createTextOutput(JSON.stringify({ ok: true, veri: { takim: ayarOku('takim_adi'), surum: '3.1' } }))
+    return ContentService.createTextOutput(JSON.stringify({ ok: true, veri: { takim: ayarOku('takim_adi'), surum: '3.2' } }))
       .setMimeType(ContentService.MimeType.JSON);
   }
   return HtmlService.createHtmlOutput(
@@ -618,6 +665,7 @@ function doGet(e) {
 function yonlendir(action, d) {
   switch (action) {
     case 'giris':                 return girisYap(d);
+    case 'hesap.eposta':          return kendiEpostaGuncelle(d);
     case 'kayit.durum':           return kayitDurumu();
     case 'kayit.ol':              return kendiKaydol(d);
     case 'oturum':                return oturumBilgisi(d);
@@ -655,6 +703,38 @@ function yonlendir(action, d) {
 
 // ====================== 7) GİRİŞ ======================
 /** Tek giriş noktası: e-posta VEYA kullanıcı adı + şifre. */
+/**
+ * Kullanıcı kendi e-postasını ekler, değiştirir veya siler.
+ * Hem üyeler hem yetkililer için çalışır; hangi tabloda olduğunu kimlik() söyler.
+ */
+function kendiEpostaGuncelle(d) {
+  var k = kimlik(d.token);
+  var eposta = String(d.eposta || '').trim().toLowerCase();
+  if (eposta && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(eposta)) throw new Error('Geçerli bir e-posta gir.');
+
+  if (eposta) {
+    var cakisma = satirlar(TABS.UYELER).filter(function (u) {
+      return String(u.eposta).toLowerCase() === eposta && String(u.id) !== k.id;
+    })[0] || satirlar(TABS.YETKILILER).filter(function (y) {
+      return String(y.eposta).toLowerCase() === eposta && String(y.id) !== k.id;
+    })[0];
+    if (cakisma) throw new Error('Bu e-posta başka bir hesapta kayıtlı.');
+  }
+
+  var onceki = String(k.kayit.eposta || '');
+  if (onceki.toLowerCase() === eposta) return { mesaj: 'E-posta zaten bu.', eposta: eposta };
+
+  guncelle(k.tablo, k.kayit._satir, { eposta: eposta });
+  log(k.ad, 'eposta_guncelle', eposta ? (onceki ? 'değiştirildi' : 'eklendi') : 'kaldırıldı');
+  return {
+    mesaj: eposta
+      ? (onceki ? 'E-postan güncellendi. Bildirimler artık bu adrese gelecek.'
+                : 'E-postan kaydedildi. Yeni çalışma ve etkinliklerde bildirim alacaksın.')
+      : 'E-postan kaldırıldı. Artık bildirim maili almayacaksın.',
+    eposta: eposta
+  };
+}
+
 // ---------- Üyelerin kendi kaydı (açık uç, token istemez) ----------
 
 /** Kayıt sayfası açılırken: kayıt açık mı, takım adı ne? Kod burada DÖNMEZ. */
@@ -786,8 +866,14 @@ function varsayilanPencere() { return Number(ayarOku('mazeret_pencere_saat') || 
 
 function calismaDetay(c) {
   var bit = birlestir(c.tarih, c.bitis), bas = birlestir(c.tarih, c.baslangic);
-  var sonMetin = String(c.mazeret_son || '');
-  if (!sonMetin) sonMetin = zamanMetin(new Date(bit.getTime() + varsayilanPencere() * 3600000));
+  // Sheets bu hücreyi çoğu zaman tarih DEĞERİ olarak saklar; metne çevirmeden
+  // okumaya çalışmak sessizce "mazeret kapalı" sonucunu veriyordu.
+  var sonMetin = Object.prototype.toString.call(c.mazeret_son) === '[object Date]'
+    ? zamanMetin(c.mazeret_son)
+    : String(c.mazeret_son || '').trim();
+  if (!/^\d{4}-\d{2}-\d{2}[ T]\d{2}:\d{2}/.test(sonMetin)) {
+    sonMetin = zamanMetin(new Date(bit.getTime() + varsayilanPencere() * 3600000));
+  }
   var son = metinZaman(sonMetin), n = simdi().getTime();
   return {
     id: String(c.id), tarih: gunduzTarih(c.tarih),

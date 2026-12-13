@@ -513,11 +513,16 @@
             '<td style="font-size:12.5px"><b>' + kacir(u.kullanici_adi || '—') + '</b>' +
               '<div style="color:var(--soluk)">' + (kacir(u.eposta) || 'e-posta yok') + '</div></td>' +
             '<td class="sag"><div class="satir-islem">' +
-              (u.kaynak === 'kaptan' ? '<span style="font-size:12px;color:var(--soluk)">yetkili hesabı</span>' :
-                '<button class="btn btn-k" data-i="sifre">Şifre</button> ' +
-                '<button class="btn btn-k" data-i="eposta">E-posta</button> ' +
-                '<button class="btn btn-k" data-i="aktif">' + (u.aktif ? 'Pasifleştir' : 'Aktifleştir') + '</button> ' +
-                '<button class="btn btn-k btn-tehlike" data-i="sil">Sil</button>') +
+              (u.kaynak === 'kaptan'
+                ? (D.yetkiler.kaptanAtayabilir
+                    ? '<button class="btn btn-k" data-i="uyeYap">Üyeliğe al</button>'
+                    : '<span style="font-size:12px;color:var(--soluk)">yetkili hesabı</span>')
+                : (D.yetkiler.kaptanAtayabilir && u.aktif
+                    ? '<button class="btn btn-k" data-i="kaptanYap">Kaptan yap</button> ' : '') +
+                  '<button class="btn btn-k" data-i="sifre">Şifre</button> ' +
+                  '<button class="btn btn-k" data-i="eposta">E-posta</button> ' +
+                  '<button class="btn btn-k" data-i="aktif">' + (u.aktif ? 'Pasifleştir' : 'Aktifleştir') + '</button> ' +
+                  '<button class="btn btn-k btn-tehlike" data-i="sil">Sil</button>') +
             '</div></td></tr>';
         }).join('') + '</tbody></table></div>'
       : bosDurum('👥', 'Henüz üye yok.');
@@ -527,7 +532,16 @@
       tr.addEventListener('click', function (ev) {
         var b = ev.target.closest('button[data-i]');
         if (!b || !u) return;
-        if (b.dataset.i === 'sifre') {
+        if (b.dataset.i === 'kaptanYap') {
+          LX.onayla('Kaptan yap', '“' + u.tamAd + '” kaptan olacak. Şifresi ve katılım geçmişi aynen kalır. ' +
+            'Kaptanlar kendi katılımını görür ve mazeret bildirir; mazeret onayı ile takvime ekleme izinlerini ' +
+            'Yetkililer sekmesinden ayrıca açabilirsin.')
+            .then(function (ok) { if (ok) islem('uye.kaptanYap', { uyeId: u.id }); });
+        } else if (b.dataset.i === 'uyeYap') {
+          LX.onayla('Üyeliğe al', '“' + u.tamAd + '” tekrar normal üye olacak, kaptan izinleri kalkacak. ' +
+            'Şifresi ve katılım geçmişi aynen kalır.')
+            .then(function (ok) { if (ok) islem('uye.uyeYap', { yetkiliId: u.id }); });
+        } else if (b.dataset.i === 'sifre') {
           var s = prompt('“' + u.tamAd + '” için yeni şifre (en az 4 karakter):');
           if (s) islem('yetkili.uyeGuncelle', { uyeId: u.id, sifre: s });
         } else if (b.dataset.i === 'eposta') {

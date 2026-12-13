@@ -1,6 +1,6 @@
 /*************************************************************
  *  LUMINOUS ROBOTİK TAKIMI — YOKLAMA & MAZERET SİSTEMİ
- *  Google Apps Script arka ucu (backend)  —  sürüm 3.3
+ *  Google Apps Script arka ucu (backend)  —  sürüm 3.4
  *
  *  YETKİ KADEMELERİ
  *   • ADMIN    (mentor)         : Her şeyi yapar. Yetkilileri sadece admin atar.
@@ -594,6 +594,8 @@ function yetkiler(rol, kayit) {
   var admin = rol === ROL.ADMIN, yonetici = rol === ROL.YONETICI, kaptan = rol === ROL.KAPTAN;
   return {
     yetkiliAtayabilir: admin,
+    // Üyeyi kaptan yapmak admin ve yöneticide; yönetici atamak yalnızca adminde
+    kaptanAtayabilir: admin || yonetici,
     ayarDegistirebilir: admin || yonetici,
     uyeYonetebilir: admin || yonetici,
     yoklamaAlabilir: admin || yonetici,
@@ -627,6 +629,11 @@ function etkinlikGerek(t) {
   }
   return k;
 }
+function kaptanAtamaGerek(t) {
+  var k = kimlik(t);
+  if (!yetkiler(k.rol, k.kayit).kaptanAtayabilir) throw new Error('Kaptan atama yetkin yok.');
+  return k;
+}
 function mazeretGerek(t) {
   var k = kimlik(t);
   if (!yetkiler(k.rol, k.kayit).mazeretKararVerebilir) throw new Error('Mazeret onaylama yetkin yok.');
@@ -652,7 +659,7 @@ function doGet(e) {
   var p = (e && e.parameter) || {};
   if (p.action === 'karar') return kararSayfasi(p);
   if (p.action === 'ping') {
-    return ContentService.createTextOutput(JSON.stringify({ ok: true, veri: { takim: ayarOku('takim_adi'), surum: '3.3' } }))
+    return ContentService.createTextOutput(JSON.stringify({ ok: true, veri: { takim: ayarOku('takim_adi'), surum: '3.4' } }))
       .setMimeType(ContentService.MimeType.JSON);
   }
   return HtmlService.createHtmlOutput(
@@ -665,6 +672,8 @@ function doGet(e) {
 function yonlendir(action, d) {
   switch (action) {
     case 'giris':                 return girisYap(d);
+    case 'uye.kaptanYap':         return kaptanYap(d);
+    case 'uye.uyeYap':            return uyeYap(d);
     case 'hesap.eposta':          return kendiEpostaGuncelle(d);
     case 'kayit.durum':           return kayitDurumu();
     case 'kayit.ol':              return kendiKaydol(d);
@@ -733,6 +742,64 @@ function kendiEpostaGuncelle(d) {
       : 'E-postan kaldırıldı. Artık bildirim maili almayacaksın.',
     eposta: eposta
   };
+}
+
+// ---------- Üye <-> Kaptan dönüşümü (admin ve yönetici) ----------
+
+/**
+ * Bir üyeyi kaptan yapar. Satır Uyeler'den Yetkililer'e TAŞINIR; id, şifre
+ * özeti, salt, kullanıcı adı ve e-posta aynen korunur. id aynı kaldığı için
+ * geçmiş yoklama ve mazeret kayıtları bağlı kalmaya devam eder.
+ */
+function kaptanYap(d) {
+  var k = kaptanAtamaGerek(d.token);
+  var id = String(d.uyeId || '');
+  var u = satirlar(TABS.UYELER).filter(function (x) { return String(x.id) === id; })[0];
+  if (!u) throw new Error('Üye bulunamadı. Zaten kaptan veya yönetici olabilir.');
+  if (satirlar(TABS.YETKILILER).filter(function (y) { return String(y.id) === id; })[0]) {
+    throw new Error('Bu kişi zaten yetkili listesinde.');
+  }
+
+  ekle(TABS.YETKILILER, {
+    id: id, ad: u.ad, soyad: u.soyad,
+    eposta: String(u.eposta || ''), kullanici_adi: String(u.kullanici_adi || ''),
+    sifre_hash: String(u.sifre_hash || ''), salt: String(u.salt || ''),
+    rol: ROL.KAPTAN, aktif: String(u.aktif) === 'false' ? 'false' : 'true',
+    uye_takibi: 'true',            // kaptanda kendi katılımı daima açık
+    olusturma: String(u.olusturma || zamanMetin(simdi())),
+    ekleyen: k.ad,
+    etkinlik_yetkisi: 'false', mazeret_yetkisi: 'false'
+  });
+  sil(TABS.UYELER, u._satir);
+
+  log(k.ad, 'kaptan_yap', u.ad + ' ' + u.soyad);
+  return { mesaj: u.ad + ' ' + u.soyad + ' artık kaptan. Şifresi ve katılım geçmişi aynen korundu.' };
+}
+
+/** Kaptanı tekrar üye yapar. Admin ve yöneticiye dokunmaz. */
+function uyeYap(d) {
+  var k = kaptanAtamaGerek(d.token);
+  var id = String(d.yetkiliId || '');
+  var y = satirlar(TABS.YETKILILER).filter(function (x) { return String(x.id) === id; })[0];
+  if (!y) throw new Error('Yetkili bulunamadı.');
+  if (String(y.rol) !== ROL.KAPTAN) {
+    throw new Error('Yalnızca kaptanlar üyeliğe çevrilebilir. ' + (ROL_ADI[String(y.rol)] || 'Bu rol') +
+                    ' için rolü Yetkililer sekmesinden değiştir.');
+  }
+  if (id === k.id) throw new Error('Kendi rolünü değiştiremezsin.');
+
+  ekle(TABS.UYELER, {
+    id: id, ad: y.ad, soyad: y.soyad,
+    eposta: String(y.eposta || ''), kullanici_adi: String(y.kullanici_adi || ''),
+    sifre_hash: String(y.sifre_hash || ''), salt: String(y.salt || ''),
+    aktif: String(y.aktif) === 'false' ? 'false' : 'true',
+    olusturma: String(y.olusturma || zamanMetin(simdi())),
+    ekleyen: k.ad
+  });
+  sil(TABS.YETKILILER, y._satir);
+
+  log(k.ad, 'uye_yap', y.ad + ' ' + y.soyad);
+  return { mesaj: y.ad + ' ' + y.soyad + ' artık üye. Şifresi ve katılım geçmişi aynen korundu.' };
 }
 
 // ---------- Üyelerin kendi kaydı (açık uç, token istemez) ----------
